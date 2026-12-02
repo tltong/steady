@@ -21,7 +21,7 @@
       },
       {
         "source": "**",
-        "destination": "/index.html"
+        "destination": "/features/connection_checks/pages/home/index.html"
       }
     ]
   },

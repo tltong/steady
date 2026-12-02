@@ -7,7 +7,7 @@ A Firebase Hosting site with runtime Firebase initialization and a backend healt
 Use Node.js 22 and the Firebase CLI, signed in to the Firebase project in `.firebaserc`.
 
 ```powershell
-npm --prefix functions install
+npm ci --prefix functions
 firebase emulators:start --only "hosting,functions" --project steady-da7ef
 ```
 
@@ -17,7 +17,7 @@ The test returns server time and displays the round-trip time; it does not read 
 
 ## Firebase configuration
 
-`public/app.js` fetches `/__/firebase/init.json`, which Firebase Hosting (or its emulator)
+`public/utils/firebase/firebase_app.js` fetches `/__/firebase/init.json`, which Firebase Hosting (or its emulator)
 provides for the selected project. The Firebase App SDK is loaded from Google's CDN.
 No Firebase API key or web app configuration is embedded in the source.
 
@@ -30,11 +30,22 @@ or Storage data with appropriate Firebase Security Rules.
 
 ## Backend
 
-`functions/index.js` exports the read-only `healthCheck` HTTP function. Hosting routes
-`GET /api/health` to it. Its response contains a health status, service name, and server time.
+The `connection_checks` feature lives under `public/features/` and `functions/features/`.
+`functions/index.js` exports the feature's read-only `healthCheck` HTTP function. Hosting
+routes `GET /api/health` to it. Its response includes a status, service name, and server time.
 Responses are not cached, and methods other than GET and HEAD return HTTP 405.
 
 The function does not use or expose any OpenAI API key or Secret Manager value.
+
+## Test
+
+Run the connection checks against the local Hosting and Functions emulators.
+
+```powershell
+firebase emulators:exec --only "hosting,functions" --project steady-da7ef "node --test tests/connection_checks.test.mjs"
+```
+
+See the [coding standard](docs/coding-standard.md) for where to place new features and shared code.
 
 ## Deploy
 
