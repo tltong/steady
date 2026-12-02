@@ -7,12 +7,71 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number for a release before merge
+        type: string
+      commit_sha:
+        description: Full SHA of the approved pull request commit
+        type: string
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: steady-hosting-production
+  cancel-in-progress: false
 jobs:
   build_and_deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare the approved pull request files
+        if: github.event_name == 'workflow_dispatch' && (inputs.pull_request != '' || inputs.commit_sha != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          APPROVED_SHA: ${{ inputs.commit_sha }}
+        shell: bash
+        run: |
+          if [[ ! "$PULL_REQUEST" =~ ^[1-9][0-9]*$ || ! "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Enter the pull request number and its full, approved commit SHA.' >&2
+            exit 1
+          fi
+
+          pull_request=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST")
+          if ! jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$APPROVED_SHA" --arg base "$GITHUB_SHA" '
+            .state == "open" and .base.ref == "main" and
+            .base.sha == $base and .head.repo.full_name == $repo and .head.sha == $sha
+          ' <<< "$pull_request" >/dev/null; then
+            echo 'Use the approved SHA of an open pull request from this repository targeting the current main.' >&2
+            exit 1
+          fi
+
+          git fetch --no-tags origin "refs/pull/$PULL_REQUEST/head"
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$APPROVED_SHA" ]] ||
+            ! git merge-base --is-ancestor "$GITHUB_SHA" "$APPROVED_SHA"; then
+            echo 'The pull request must still match the approved SHA and include the release base on main.' >&2
+            exit 1
+          fi
+
+          if ! git diff --quiet "$GITHUB_SHA" "$APPROVED_SHA" -- firebase.json .firebaserc; then
+            echo 'Deploy Firebase configuration changes after merging them into main.' >&2
+            exit 1
+          fi
+          if [[ "$(git cat-file -t "$APPROVED_SHA:public")" != tree ]] ||
+            git ls-tree -r "$APPROVED_SHA" -- public/ | grep -E '^(120000|160000) ' >/dev/null; then
+            echo 'The public directory must contain regular files.' >&2
+            exit 1
+          fi
+
+          git restore --source="$APPROVED_SHA" -- public/
+          printf 'Deploying Hosting files from pull request #%s at %s\n' "$PULL_REQUEST" "$APPROVED_SHA"
+
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}

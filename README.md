@@ -56,10 +56,16 @@ firebase deploy --only "functions:healthCheck,hosting" --project steady-da7ef
 Deploy the function and Hosting together so the health route is available. Cloud Functions
 deployment requires the project's Blaze plan and the required Google Cloud APIs to be enabled.
 
-GitHub Actions deploys Hosting when changes reach `main`. Run **Deploy Steady Firebase
-Functions** on `main` to verify Firebase access. Select **Deploy healthCheck to production**
-to also deploy `healthCheck`. The workflow uses a Google Cloud service account through
-Workload Identity Federation.
+GitHub Actions deploys Hosting when changes reach `main`. To publish website files before
+merging, run **Deploy to Firebase Hosting on merge** from `main` with the open pull request
+number and its full, approved commit SHA. The workflow publishes that commit's `public/`
+using the Firebase configuration from `main`. After checking the live site, merge the
+released change before starting another production release. Leave both inputs blank to
+publish `main`.
+
+Run **Deploy Steady Firebase Functions** on `main` to verify Firebase access. Select
+**Deploy healthCheck to production** to also deploy `healthCheck`. The workflow uses a
+Google Cloud service account through Workload Identity Federation.
 Restrict the identity provider to this repository's numeric ID and the manual workflow on
 `main`. Set `FIREBASE_DEPLOY_WORKLOAD_IDENTITY_PROVIDER` to the full provider resource name
 and `FIREBASE_DEPLOY_SERVICE_ACCOUNT` to the deploy service account email in GitHub Actions
