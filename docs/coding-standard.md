@@ -4,6 +4,8 @@
 
 Backend functionality belongs in the top-level `functions/` directory. Web functionality belongs in the top-level `public/` directory. Give each feature its own directory under `functions/features/` or `public/features/`, as appropriate.
 
+Group related features by product area under `functions/features/<area>/<feature>/` and `public/features/<area>/<feature>/`. Create an area folder when there are multiple related features. Keep standalone features directly under `features/`. Use matching area and feature names in both trees when a feature spans the web and backend.
+
 When a feature exists in both trees, keep its backend and web implementations synchronized. Update both sides together whenever shared behavior, data models, or the contract between them changes.
 
 ## Feature structure and dependencies
@@ -26,7 +28,7 @@ Consolidate reusable components shared across features in `utils/`.
 
 ## Shared UI components
 
-Before building a complex UI component, check whether an existing component can be reused or extended. Keep UI components shared across features in `public/utils/ui/<component_name>/`, with their JavaScript and CSS together. Pass in data and callbacks so shared UI components stay independent of Firebase and feature logic. Keep components used within one feature in `public/features/<feature>/components/`.
+Before building a complex UI component, check whether an existing component can be reused or extended. Keep UI components shared across features in `public/utils/ui/<component_name>/`, with their JavaScript and CSS together. Pass in data and callbacks so shared UI components stay independent of Firebase and feature logic. Keep components used within one feature in that feature's `components/` directory.
 
 ## Database ownership and access
 
