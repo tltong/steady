@@ -1,0 +1,48 @@
+name: Deploy Steady Firebase Functions
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy healthCheck to production
+        type: boolean
+        default: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: steady-firebase-functions-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install and check Functions dependencies
+        run: |
+          npm ci --prefix functions
+          npm run check --prefix functions
+          npm install --global firebase-tools@14.27.0
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: steady-da7ef
+          workload_identity_provider: ${{ vars.FIREBASE_DEPLOY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Verify Firebase access
+        run: firebase functions:list --project steady-da7ef --non-interactive
+
+      - name: Deploy healthCheck
+        if: inputs.deploy
+        run: firebase deploy --only functions:healthCheck --project steady-da7ef --non-interactive

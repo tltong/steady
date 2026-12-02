@@ -4,7 +4,7 @@ A Firebase Hosting site with runtime Firebase initialization and a backend healt
 
 ## Run locally
 
-Use Node.js 22 and the Firebase CLI, signed in to the Firebase project in `.firebaserc`.
+Use Node.js 24 and the Firebase CLI, signed in to the Firebase project in `.firebaserc`.
 
 ```powershell
 npm ci --prefix functions
@@ -55,5 +55,12 @@ firebase deploy --only "functions:healthCheck,hosting" --project steady-da7ef
 
 Deploy the function and Hosting together so the health route is available. Cloud Functions
 deployment requires the project's Blaze plan and the required Google Cloud APIs to be enabled.
-The project includes GitHub workflows that deploy Hosting; the command above is needed to
-publish the new function as well.
+
+GitHub Actions deploys Hosting when changes reach `main`. Run **Deploy Steady Firebase
+Functions** on `main` to verify Firebase access. Select **Deploy healthCheck to production**
+to also deploy `healthCheck`. The workflow uses a Google Cloud service account through
+Workload Identity Federation.
+Restrict the identity provider to this repository's numeric ID and the manual workflow on
+`main`. Set `FIREBASE_DEPLOY_WORKLOAD_IDENTITY_PROVIDER` to the full provider resource name
+and `FIREBASE_DEPLOY_SERVICE_ACCOUNT` to the deploy service account email in GitHub Actions
+repository variables.
