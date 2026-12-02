@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Check Steady's Firebase setup and backend connection.">
+    <title>Steady | Connection checks</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Steady home"><span class="brand-mark" aria-hidden="true">s</span>Steady</a>
+      <span class="environment" id="environment">Firebase workspace</span>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">YOUR PROJECT, CONNECTED</p>
+        <h1 id="page-title">A steady start.</h1>
+        <p class="intro-copy">Check your Firebase setup, send a request to the backend, and see what comes back.</p>
+      </section>
+      <div class="checks">
+        <section class="card" aria-labelledby="firebase-title">
+          <div class="card-heading">
+            <span class="service-icon" aria-hidden="true">F</span>
+            <span class="status" id="firebase-status" data-state="working" role="status">Initializing</span>
+          </div>
+          <h2 id="firebase-title">Firebase setup</h2>
+          <p class="description">Load this site's settings and initialize the Firebase SDK.</p>
+          <dl class="facts">
+            <div><dt>Project</dt><dd id="project-id">Waiting for configuration</dd></div>
+            <div><dt>Configuration</dt><dd>Provided by Firebase Hosting</dd></div>
+            <div><dt>SDK version</dt><dd id="sdk-version">&mdash;</dd></div>
+          </dl>
+          <p class="feedback" id="firebase-message" aria-live="polite">Loading configuration for this site&hellip;</p>
+          <button class="button button-secondary" id="firebase-retry" type="button" disabled>Recheck Firebase</button>
+        </section>
+        <section class="card" aria-labelledby="backend-title">
+          <div class="card-heading">
+            <span class="service-icon backend-icon" aria-hidden="true">{ }</span>
+            <span class="status" id="backend-status" data-state="idle" role="status">Not tested</span>
+          </div>
+          <h2 id="backend-title">Backend health</h2>
+          <p class="description">Call the health function to check that the server can respond.</p>
+          <dl class="facts">
+            <div><dt>Round-trip time</dt><dd id="round-trip">&mdash;</dd></div>
+            <div><dt>Server time</dt><dd id="server-time">&mdash;</dd></div>
+            <div><dt>Last checked</dt><dd id="last-checked">Not yet</dd></div>
+          </dl>
+          <p class="feedback" id="backend-message" aria-live="polite">Ready when you are. This test does not create or change records.</p>
+          <button class="button button-primary" id="backend-test" type="button">Test backend</button>
+        </section>
+      </div>
+      <details class="response-panel" id="response-panel">
+        <summary>Backend response <span class="response-format">JSON</span></summary>
+        <pre id="backend-response">Run the backend test to see the server's response.</pre>
+      </details>
+      <footer class="page-footer">
+        <span class="footer-mark" aria-hidden="true">s</span>
+        <p>A small check before the next big thing.</p>
+      </footer>
+      <noscript><p class="noscript">Enable JavaScript to initialize Firebase and run the connection checks.</p></noscript>
+    </main>
+  </body>
+</html>
