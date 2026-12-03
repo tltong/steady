@@ -1,0 +1,13 @@
+import { openAccountPage } from "/features/account/account_module.js";
+
+try {
+  const account = await openAccountPage("welcome");
+  if (account) {
+    document.body.dataset.coachTeam = account.coachTeam;
+    await import("./welcome.js");
+  }
+} catch {
+  document.querySelector("main").prepend(Object.assign(document.createElement("p"), {
+    role: "alert", textContent: "Couldn’t open your welcome guide. Reload to try again.",
+  }));
+}

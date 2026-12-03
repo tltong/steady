@@ -2,7 +2,12 @@
   "functions": {
     "source": "functions",
     "runtime": "nodejs24",
-    "ignore": ["node_modules", ".git", "*.log", ".env.local"]
+    "ignore": [
+      "node_modules",
+      ".git",
+      "*.log",
+      ".env.local"
+    ]
   },
   "hosting": {
     "public": "public",
@@ -20,15 +25,79 @@
         }
       },
       {
-        "source": "**",
+        "source": "/status",
         "destination": "/features/connection_checks/pages/home/index.html"
+      },
+      {
+        "source": "/dashboard",
+        "destination": "/features/programme/pages/dashboard/index.html"
+      },
+      {
+        "source": "/welcome",
+        "destination": "/features/programme/pages/welcome/index.html"
+      },
+      {
+        "source": "/coach",
+        "destination": "/features/coaches/pages/coach/index.html"
+      },
+      {
+        "source": "/trainer",
+        "destination": "/features/coaches/pages/coach/index.html"
+      },
+      {
+        "source": "/admin",
+        "destination": "/features/admin/pages/admin/index.html"
+      },
+      {
+        "source": "/admin/levels",
+        "destination": "/features/admin/pages/admin/index.html"
+      },
+      {
+        "source": "/",
+        "destination": "/features/account/pages/home/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "same-origin"
+          }
+        ]
       }
     ]
   },
   "emulators": {
-    "hosting": { "port": 5000 },
-    "functions": { "port": 5001 },
-    "ui": { "enabled": false },
-    "singleProjectMode": true
+    "hosting": {
+      "port": 5000
+    },
+    "functions": {
+      "port": 5001
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true,
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "storage": {
+      "port": 9199
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
   }
 }

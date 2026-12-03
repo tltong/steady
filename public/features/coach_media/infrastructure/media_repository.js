@@ -1,0 +1,52 @@
+import { jobCanRestart, listDocuments, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js";
+import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js";
+
+const recordPath = (uid, slot) => `coachMedia/${uid}/files/${slot}`;
+const generationPath = (uid, slot) => `coachMedia/${uid}/generations/${slot}`;
+
+export const readMedia = (uid, slot) => readDocument(recordPath(uid, slot));
+export const listMedia = uid => listDocuments(`coachMedia/${uid}/files`);
+export const readGenerations = uid => listDocuments(`coachMedia/${uid}/generations`);
+export const getMediaBlob = readFile;
+
+export async function saveMedia(uid, slot, file) {
+  const record = recordPath(uid, slot);
+  const path = `coaches/${uid}/${slot}/${crypto.randomUUID()}`;
+  await uploadFile(path, file);
+  let prior;
+  try {
+    prior = await transact(async tx => {
+      const old = await tx.read(record);
+      tx.set(record, { path, slot });
+      return old?.path;
+    });
+  } catch (error) {
+    await deleteFile(path).catch(() => undefined);
+    throw error;
+  }
+  if (prior) await deleteFile(prior).catch(() => undefined);
+  return path;
+}
+
+export async function removeMedia(uid, slot) {
+  const record = recordPath(uid, slot);
+  const prior = await transact(async tx => {
+    const old = await tx.read(record);
+    if (!old) return null;
+    tx.delete(record);
+    return old.path;
+  });
+  if (prior) await deleteFile(prior).catch(() => undefined);
+}
+
+export async function generateMedia(uid, slot) {
+  const path = generationPath(uid, slot);
+  await transact(async tx => {
+    const prior = await tx.read(path);
+    if (prior?.state === "complete") throw new Error("This pose has already been generated.");
+    if (jobCanRestart(prior)) {
+      tx.set(path, { uid, slot, state: "queued", requestId: crypto.randomUUID() });
+    }
+  });
+  return waitForDocument(path, data => ["complete", "failed"].includes(data?.state));
+}

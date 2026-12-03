@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import test from "node:test";
+import { datesOfWeek, planCalendar } from "../public/features/programme/domain/diet-calendar.js";
+import { dietTimeline } from "../public/features/programme/domain/timeline.js";
+import { accountEmail, validateCredentials } from "../public/features/account/domain/account.js";
+
+test("a six-day diet check-in clears the 80% threshold and advances next Monday", () => {
+  const week = "2026-11-30";
+  const water = { code: "water", text: "Have water with meals." };
+  const fibre = { code: "fibre", text: "Include a fibre-rich food." };
+  const definitions = () => ({ ids: [1, 2], levels: [[water], [fibre]] });
+  const records = datesOfWeek(week).slice(0, 6)
+    .map(date => ({ date, checkedRules: { water: true }, completed: true }));
+
+  assert.deepEqual(dietTimeline(week, "2026-12-07", records, definitions, [], [])
+    .map(frame => [frame.level, frame.rules.length, frame.weeklyProgress.completed]), [[1, 1, 6], [2, 2, 0]]);
+});
+
+test("the plan calendar rolls over on Monday in Malaysia", () => {
+  assert.equal(planCalendar(new Date("2026-12-06T15:59:59Z")).monday, "2026-11-30");
+  assert.equal(planCalendar(new Date("2026-12-06T16:00:00Z")).monday, "2026-12-07");
+});
+
+test("username credentials use an internal Firebase identifier and reserve the admin name", () => {
+  assert.equal(accountEmail("steady-user"), "steady-user@accounts.steady-da7ef.web.app");
+  assert.doesNotThrow(() => validateCredentials("steady-user", "382461", true));
+  assert.throws(() => validateCredentials("steady-user", "123456", true), /less predictable/);
+  assert.throws(() => validateCredentials("tltong2", "382461", true), /username is taken/);
+});
+
+test("all 50 coach rotation photos are present and referenced once", async () => {
+  const folder = new URL("../public/assets/coach-moments/", import.meta.url);
+  const content = JSON.parse(await readFile(new URL("../public/features/coach_messages/config/content.json", import.meta.url)));
+  const expected = Object.values(content.photos)
+    .flatMap(team => Object.values(team).flatMap(track => Object.values(track).flat()))
+    .map(path => path.split("/").at(-1));
+  assert.equal(expected.length, 50);
+  assert.equal(new Set(expected).size, expected.length);
+  assert.deepEqual((await readdir(folder)).sort(), expected.sort());
+});

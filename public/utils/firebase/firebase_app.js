@@ -17,7 +17,13 @@ async function loadSdk() {
 }
 
 export async function initializeFirebaseApp(onProjectLoaded) {
-  const config = await fetchJson("/__/firebase/init.json", "Firebase configuration");
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const config = local ? {
+    apiKey: "demo-steady-key",
+    projectId: "demo-steady",
+    authDomain: "demo-steady.firebaseapp.com",
+    storageBucket: "demo-steady.appspot.com",
+  } : await fetchJson("/__/firebase/init.json", "Firebase configuration");
   if (!config || typeof config.apiKey !== "string" || !config.apiKey.trim()
     || typeof config.projectId !== "string" || !config.projectId.trim()) {
     throw new Error("Firebase Hosting returned an incomplete configuration.");
