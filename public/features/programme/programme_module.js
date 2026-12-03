@@ -77,7 +77,7 @@ async function showPlan(uid, state, track) {
   if (!commitment) return { state: "choose", firstMonday, refreshIn };
   const { start, revision } = commitment;
   if (start > today) {
-    return { state: "scheduled", start, revision, sharedStart: plan[track === "diet" ? "exercise" : "diet"]?.start === start, refreshIn, linked };
+    return { state: "scheduled", start, revision, refreshIn, linked };
   }
   const [diet, exercise] = await Promise.all(tracks.map(kind => getHistory(uid, state, kind)));
   const frame = (track === "diet" ? diet : exercise).at(-1);

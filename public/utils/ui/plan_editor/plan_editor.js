@@ -188,7 +188,8 @@ export function planEditor(track, initial, opts) {
       const group = el("fieldset", undefined, "diet-panel trainer-level");
       group.append(el("legend", "Level " + (index + 1)));
       if (isDiet) {
-        group.append(number("Weekly pass target (%)", level, "threshold", 1, 100), ...level.rules.map((rule, i) => ruleRow(level, i, rule)));
+        if (!opts.fixedDietTarget) group.append(number("Weekly pass target (%)", level, "threshold", 1, 100));
+        group.append(...level.rules.map((rule, i) => ruleRow(level, i, rule)));
         if (level.rules.length < 20) group.append(btn("Add rule", () => {
           const code = makeId();
           level.rules.push({ code, text: "" });

@@ -96,7 +96,7 @@ export async function setOnboarding(account, onboarding) {
 
 export async function openAccountPage(view) {
   const account = await getAccount();
-  const destination = !account ? "/" : view === "admin" && !account.admin ? "/dashboard"
+  const destination = !account ? "/" : view === "admin" && !account.admin ? "dashboard"
     : view === "admin" ? view : account.trainer ? "coach" : account.onboarding ? "welcome" : "dashboard";
   if (destination !== view) {
     location.replace(destination === "/" ? "/" : `/${destination}`);
@@ -107,13 +107,13 @@ export async function openAccountPage(view) {
     adminSetup.querySelector("code").textContent = account.id;
     adminSetup.hidden = false;
   }
+  const adminLink = document.querySelector("#admin-link");
+  if (adminLink) adminLink.hidden = !account.admin;
   if (view === "dashboard") {
     const { body } = document;
     body.dataset.greetingName = account.greetingName;
     body.dataset.coachTeam = account.coachTeam;
     document.querySelector("#greeting-name-label").textContent = account.greetingName || "Your name";
-    const adminLink = document.querySelector("#admin-link");
-    if (adminLink) adminLink.hidden = !account.admin;
   }
   return account;
 }

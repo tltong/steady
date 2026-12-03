@@ -10,6 +10,7 @@ const heading = document.querySelector("h1");
 const notice = document.querySelector("#trainer-status");
 const error = document.querySelector("#trainer-error");
 const editorFeedback = feedback(notice, error);
+const malaysiaDateFormat = new Intl.DateTimeFormat("en-MY", { dateStyle: "medium", timeZone: "Asia/Kuala_Lumpur" });
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -39,22 +40,31 @@ function status(message) {
 }
 
 async function showLevels(track) {
-  heading.textContent = track === "diet" ? "Diet levels" : "Exercise levels";
+  heading.textContent = "Default plan";
+  const navigation = element("nav", "", "plan-tabs");
+  navigation.setAttribute("aria-label", "Default plan");
+  for (const [type, label] of [["diet", "Diet plan"], ["exercise", "Exercise plan"]]) {
+    const tab = Object.assign(element("a", label), { href: `/admin/levels?type=${type}` });
+    if (type === track) tab.setAttribute("aria-current", "page");
+    navigation.append(tab);
+  }
   const { week, revision, levels } = await adminLevels(track);
   const editor = planEditor(track, levels, {
     ...editorFeedback,
     openPhoto: id => openCoachMedia("oppa", `workout-${id}`),
     uploadPhoto: file => changeCoachMedia("oppa", "workout", "POST", file),
     fixedLevels: new Set(levels.map(level => level.id)),
+    fixedDietTarget: true,
     maxWorkoutSessions: 100,
-    saveLabel: `Save ${track} levels`,
+    saveLabel: `Save default ${track} plan`,
     save: async values => {
       await adminLevels(track, { week, revision, levels: values });
       await showLevels(track);
-      status("Levels saved.");
+      status("Default plan saved.");
     },
   });
-  content.replaceChildren(link("Back to Admin", "/admin"), element("p", `These settings start on ${week}.`), editor.form);
+  content.replaceChildren(link("Back to Admin", "/admin"), navigation,
+    element("p", `Changes take effect on ${malaysiaDateFormat.format(new Date(`${week}T00:00:00+08:00`))}.`), editor.form);
 }
 
 function levelForm(uid, track, week) {
@@ -112,8 +122,6 @@ function removalForm(uid, username) {
   return card;
 }
 
-const linkedDate = new Intl.DateTimeFormat("en-MY", { dateStyle: "medium", timeZone: "Asia/Kuala_Lumpur" });
-
 function linkHistory(links, coachView) {
   const section = panel(coachView ? "Student links" : "Coach history");
   if (!links.length) {
@@ -124,7 +132,7 @@ function linkHistory(links, coachView) {
   for (const item of links.toSorted((a, b) => b.startedAt - a.startedAt)) {
     const entry = element("li");
     entry.append(link(coachView ? item.username : item.name, `/admin?user=${coachView ? item.studentId : item.trainerId}`));
-    entry.append(element("small", `${linkedDate.format(item.startedAt)} · ${item.endedAt ? linkedDate.format(item.endedAt) : "Active"}`));
+    entry.append(element("small", `${malaysiaDateFormat.format(item.startedAt)} · ${item.endedAt ? malaysiaDateFormat.format(item.endedAt) : "Active"}`));
     rows.append(entry);
   }
   section.append(rows);
@@ -191,8 +199,9 @@ async function showDirectory(view, after) {
   const coaches = view === "trainers";
   const records = all.filter(profile => profile.trainer === coaches && (!after || profile.username > after));
   const navigation = element("nav", "", "trainer-row-actions");
+  navigation.setAttribute("aria-label", "Admin");
   navigation.append(link("Members", "/admin"), link("Coaches", "/admin?view=trainers"),
-    link("Diet levels", "/admin/levels?type=diet"), link("Exercise levels", "/admin/levels?type=exercise"));
+    link("Default plan", "/admin/levels"));
   const card = panel(coaches ? "Coaches" : "Members");
   const list = element("ul", "", "trainer-student-list");
   for (const account of records.slice(0, 40)) {

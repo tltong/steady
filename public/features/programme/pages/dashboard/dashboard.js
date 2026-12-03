@@ -26,8 +26,6 @@ const openMessages = coachHistoryPane(otherPanes.messages);
 const messagesTab = tabs.find(tab => tab.dataset.dashboardPane === "messages");
 let coachLinked = document.body.dataset.coachLinked === "true";
 messagesTab.hidden = coachLinked;
-const dietTab = document.querySelector("#diet-tab");
-const exerciseTab = document.querySelector("#exercise-tab");
 const startForm = document.querySelector("#diet-start-form");
 const startPlan = document.querySelector("#diet-start-plan");
 const calendarDays = document.querySelector("#diet-calendar-days");
@@ -123,7 +121,6 @@ let coachProfile = selectedCoach();
 let renderedCoach;
 let teamRead = 0;
 let programmeRequested = false;
-let planTabsKnown = false;
 
 function isProgrammePane() {
   return currentPane === "diet" || currentPane === "exercise";
@@ -151,11 +148,8 @@ function updateCoachLink(linked) {
   coachLinked = linked;
   messagesTab.hidden = linked;
   if (!changed) return;
-  planTabsKnown = false;
-  if (linked) updatePlanTabs({ state: "waiting", linked: true });
   if (linked && currentPane === "messages") navigateDashboard(new URL("/dashboard?plan=coaches", location.href), true);
   else if (isProgrammePane()) refreshPlan();
-  else if (!linked) planRequest(undefined, "/api/diet").then(plan => { if (!coachLinked) updatePlanTabs(plan); }, () => {});
 }
 
 async function syncCoachTeam() {
@@ -214,10 +208,10 @@ function openDashboard(url, focus = false) {
   let requested = url.searchParams.get("plan");
   if (requested === "trainer" || requested === "messages" && coachLinked) requested = "coaches";
   currentPane = requested === "exercise" || Object.hasOwn(otherPanes, requested) ? requested : "diet";
-  const paneTitle = { diet: "Your Steady plan", exercise: "Your Steady plan",
+  const paneTitle = { diet: "Diet plan", exercise: "Exercise plan",
     gourmet: "Gourmet", coaches: "Coaches", weight: "Weight", progress: "Progress", messages: "Coach Messages" }[currentPane];
   heading.textContent = paneTitle;
-  document.title = (isProgrammePane() ? "Your plan" : paneTitle) + " · Steady";
+  document.title = paneTitle + " · Steady";
   main.classList.toggle("gourmet-dashboard", currentPane === "gourmet");
   main.classList.toggle("progress-dashboard", currentPane === "progress");
   for (const tab of tabs) {
@@ -244,9 +238,6 @@ function openDashboard(url, focus = false) {
     if (currentPane === "weight") openWeight(url.searchParams.get("entry") === "start");
     if (currentPane === "progress") openProgress();
     if (currentPane === "messages") openMessages();
-    if (!planTabsKnown) planRequest(undefined, "/api/diet").then(plan => {
-      if (!planTabsKnown) updatePlanTabs(plan);
-    }, () => {});
   }
   if (focus) heading.focus({ preventScroll: true });
 }
@@ -417,7 +408,8 @@ function updateExerciseCoach(plan) {
     const { workouts, stepDays, walkDays } = customExercise;
     const daily = [[stepDays, "steps"], [walkDays, "walks"]].filter(([goal]) => goal);
     if (!workouts.length && !daily.length) {
-      coach.hidden = true;
+      document.querySelector("#steady-coach-pace").hidden = true;
+      showCoach("ready", ["Your exercise goals are being set up.", ""]);
       return;
     }
     const reachedTarget = workouts.every(item => item.sessions.length >= item.times) &&
@@ -666,14 +658,6 @@ function displayExercise(plan) {
     `At least ${goal.workoutMinutes} min each · ${goal.workouts} sessions per week`;
 }
 
-function updatePlanTabs(plan) {
-  planTabsKnown = true;
-  const sharedView = !plan.linked && (plan.state === "choose" || (plan.state === "scheduled" && plan.sharedStart));
-  dietTab.textContent = sharedView ? "Plan" : "Diet";
-  exerciseTab.hidden = sharedView;
-  return sharedView;
-}
-
 function showLevelProgress(plan) {
   const section = document.querySelector("#programme-progress");
   section.hidden = !plan.levelCount;
@@ -691,12 +675,6 @@ function showLevelProgress(plan) {
 }
 
 function displayPlan(plan) {
-  const sharedView = updatePlanTabs(plan);
-  if (exercise && sharedView) {
-    if (currentPane === "exercise") navigateDashboard(new URL("/dashboard", location.href), true);
-    return;
-  }
-
   state = plan;
   showCalorieReview(currentPane === "diet" && !exercise && plan.state === "active");
   programmeStage.hidden = plan.state !== "active" || !plan.levelCount;
@@ -717,6 +695,7 @@ function displayPlan(plan) {
     coach.hidden = true;
     const track = exercise ? "exercise" : "diet";
     if (plan.state === "rules-pending") {
+      showCoach("ready", ["We’ll take it one meal at a time.", ""]);
       scheduled.textContent = "Your diet rules are being set up.";
     } else if (plan.state === "waiting") {
       scheduled.textContent = exercise ? "Waiting for your coach to apply an exercise plan."
@@ -727,7 +706,7 @@ function displayPlan(plan) {
       scheduled.textContent = plan.state === "paused" ? `Your default ${track} plan is paused. ${start}` : start;
     }
   } else if (plan.state === "choose") {
-    showCoach("ready", ["Let’s start with one meal.", "Pick a Monday to start your plan."]);
+    showCoach("ready", [exercise ? "Let’s get moving." : "Let’s start with one meal.", "Pick a Monday to start your plan."]);
     if (!selectedMonday || selectedMonday < plan.firstMonday) {
       selectMonday(plan.firstMonday);
       visibleMonth = plan.firstMonday.slice(0, 7);
@@ -736,7 +715,7 @@ function displayPlan(plan) {
     renderStartCalendar();
   } else if (plan.state === "scheduled") {
     showCoach("ready", "scheduled");
-    const commitment = plan.sharedStart ? "Your plan" : exercise ? "Exercise" : "Diet";
+    const commitment = exercise ? "Your exercise plan" : "Your diet plan";
     scheduled.textContent = `${commitment} starts ${formatDate(plan.start, fullDate)}.`;
   } else {
     const levelId = plan.levelId ?? plan.level;
