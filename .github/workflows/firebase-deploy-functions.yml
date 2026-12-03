@@ -1,4 +1,4 @@
-name: Verify the live Steady release
+name: Verify the live Steady coach dashboard
 
 on:
   workflow_dispatch:
@@ -12,31 +12,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6a4cb705bef7416e18ec169aaf751f219c77eae5
+          ref: d0427926605fe544362ec37d6ba8c454a127a1f5
           persist-credentials: false
-      - name: Verify the public site and Firebase configuration
+      - name: Verify the coach route and JavaScript
         run: |
           site=https://steady-da7ef.web.app
           check_dir=$(mktemp -d)
           check_file() {
             local route=$1
             local expected=$2
-            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route" \
-              -D "$check_dir/headers" -o "$check_dir/asset"
+            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route" -o "$check_dir/asset"
             cmp "$check_dir/asset" "$expected"
             printf 'Live route matches the release: %s\n' "$route"
-            awk 'tolower($1) == "cache-control:" { print }' "$check_dir/headers"
           }
 
-          check_file / public/features/account/pages/home/index.html
-          check_file /welcome public/features/programme/pages/welcome/index.html
-          check_file /dashboard public/features/programme/pages/dashboard/index.html
-          check_file /admin/levels public/features/admin/pages/admin/index.html
-          check_file /features/account/account_module.js public/features/account/account_module.js
-          check_file /features/admin/pages/admin/admin.js public/features/admin/pages/admin/admin.js
-          check_file /features/programme/pages/dashboard/dashboard.js public/features/programme/pages/dashboard/dashboard.js
-
-          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/api/health" |
-            jq -e '.ok == true and .service == "steady"'
-          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/__/firebase/init.json" |
-            jq -e '.projectId == "steady-da7ef" and .storageBucket == "steady-da7ef.firebasestorage.app"'
+          check_file /coach public/features/coaches/pages/coach/index.html
+          check_file /features/coaches/pages/coach/boot.js public/features/coaches/pages/coach/boot.js
+          check_file /features/coaches/components/coach_dashboard.js public/features/coaches/components/coach_dashboard.js
+          node --input-type=module --check < "$check_dir/asset"
+          check_file /features/coaches/coaches_module.js public/features/coaches/coaches_module.js
+          node --input-type=module --check < "$check_dir/asset"
