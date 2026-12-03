@@ -28,7 +28,7 @@ Sign in as `tltong2` and open Admin to set the initial diet rules. The settings 
 - Enable the **Email/Password** provider in Firebase Authentication. The forms accept username and six-digit PIN, and the web app derives an internal email identifier for Firebase Auth. Firebase Auth stores and verifies the credential. The Firestore member profile is keyed by Firebase UID.
 - Keep the existing `OPENAI_API_KEY` in Secret Manager and grant the Functions runtime service account access. The coach photo and meal estimate functions run from Firestore events. The app stores original uploads and generated photos in Firebase Storage.
 - Use the Firebase Hosting configuration served at `/__/firebase/init.json`. Allow the Hosting origin to read authorized files through the Firebase Storage SDK, including in the bucket's CORS policy.
-- Create the initial `tltong2` account before opening public signup. With production Application Default Credentials, use the same stdin bootstrap script with `GCLOUD_PROJECT=steady-da7ef`. The script assigns the `steadyAdmin` custom claim.
+- Create `tltong2` as a member from the live signup page. Open **Admin setup** while signed in to get the Firebase account ID. Grant the `steadyAdmin` custom claim to that verified account ID through **Deploy Steady Firebase Functions** on `main`, then sign out and sign back in.
 - Deploy the Firestore and Storage rules, enabled background functions, and Hosting configuration together. Firebase Storage and Functions deployments require the Blaze plan and the corresponding Cloud APIs.
 
 ## Test
@@ -44,7 +44,7 @@ See the [coding standard](docs/coding-standard.md) for feature placement and acc
 
 ## Deploy
 
-The existing pre-merge Hosting workflow publishes only `public/` from an exact approved pull request SHA. This version also needs Firestore and Storage rules, background Functions, and Hosting rewrites. A full release can be made from the verified branch by an authorized deployer:
+Run **Deploy Steady Firebase Functions** on `main` with the open implementation pull request number, its approved commit SHA, and the production deploy switch enabled. This deploys Firestore and Storage rules, background Functions, and Hosting from the approved commit. An authorized deployer can also release directly from the verified branch:
 
 ```sh
 firebase deploy --only firestore:rules,storage,functions,hosting --project steady-da7ef

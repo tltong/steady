@@ -1,5 +1,5 @@
 import { createUser, currentClaims, currentUser, signInUser, signOutUser } from "../../utils/firebase/auth.js";
-import { accountEmail, normalizeName, normalizeUsername, validateCredentials } from "./domain/account.js";
+import { accountEmail, firstAdminUsername, normalizeName, normalizeUsername, validateCredentials } from "./domain/account.js";
 import { ensureProfile, listProfiles, readProfile, updateProfile } from "./infrastructure/account_repository.js";
 
 function profileFor(username, options = {}) {
@@ -45,6 +45,9 @@ export async function accountAction(action, input = {}) {
     const username = normalizeUsername(input.username);
     validateCredentials(username, input.pin, creating);
     const profile = profileFor(username, input);
+    if (creating && profile.trainer && username === firstAdminUsername) {
+      throw new Error("Create this as a member account.");
+    }
     if (creating && profile.trainer && !profile.displayName) {
       throw new Error("Enter your coach display name.");
     }
@@ -98,6 +101,11 @@ export async function openAccountPage(view) {
   if (destination !== view) {
     location.replace(destination === "/" ? "/" : `/${destination}`);
     return null;
+  }
+  const adminSetup = document.querySelector("#admin-setup");
+  if (adminSetup && account.username === firstAdminUsername && !account.admin) {
+    adminSetup.querySelector("code").textContent = account.id;
+    adminSetup.hidden = false;
   }
   if (view === "dashboard") {
     const { body } = document;

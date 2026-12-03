@@ -22,11 +22,11 @@ test("the plan calendar rolls over on Monday in Malaysia", () => {
   assert.equal(planCalendar(new Date("2026-12-06T16:00:00Z")).monday, "2026-12-07");
 });
 
-test("username credentials use an internal Firebase identifier and reserve the admin name", () => {
+test("username credentials use an internal Firebase identifier and allow first-admin signup", () => {
   assert.equal(accountEmail("steady-user"), "steady-user@accounts.steady-da7ef.web.app");
   assert.doesNotThrow(() => validateCredentials("steady-user", "382461", true));
   assert.throws(() => validateCredentials("steady-user", "123456", true), /less predictable/);
-  assert.throws(() => validateCredentials("tltong2", "382461", true), /username is taken/);
+  assert.doesNotThrow(() => validateCredentials("tltong2", "382461", true));
 });
 
 test("all 50 coach rotation photos are present and referenced once", async () => {

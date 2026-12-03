@@ -55,8 +55,7 @@ service cloud.firestore {
       allow create: if own(uid) && validProfile(request.resource.data) &&
         !exists(/databases/$(db)/documents/removedAccounts/$(uid)) &&
         request.auth.token.email == request.resource.data.username + '@accounts.steady-da7ef.web.app' &&
-        (request.resource.data.username != 'tltong2' ||
-          (admin() && request.resource.data.trainer == false));
+        (request.resource.data.username != 'tltong2' || request.resource.data.trainer == false);
       allow update: if own(uid) && validProfile(request.resource.data) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coachTeam', 'greetingName', 'onboarding']);
     }
