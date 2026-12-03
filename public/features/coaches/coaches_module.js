@@ -46,11 +46,12 @@ async function memberHome(account) {
   };
 }
 
-async function coachHome(account) {
+async function coachHome(account, includeMedia) {
   const { monday, firstMonday } = planCalendar(new Date());
   const { inviteCode, name } = await prepareCoach(account);
   const [media, students, diet, exercise, ...defaults] = await Promise.all([
-    coachMedia(account.id, true), linkedMembers(account.id), listPlans(account.id, "diet"), listPlans(account.id, "exercise"),
+    includeMedia ? coachMedia(account.id, true) : {},
+    linkedMembers(account.id), listPlans(account.id, "diet"), listPlans(account.id, "exercise"),
     ...tracks.map(track => defaultCoachPlan(track, firstMonday)),
   ]);
   const byStudent = await Promise.all(students.map(async student => {
@@ -179,7 +180,7 @@ export async function trainer(params, change) {
       return saved;
     }
     const student = params.get("student");
-    return student ? studentPage(account, student, params) : coachHome(account);
+    return student ? studentPage(account, student, params) : coachHome(account, params.get("view") !== "overview");
   }
   const { action } = change;
   if (!account.trainer) {
