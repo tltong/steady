@@ -97,7 +97,10 @@
   "firestore": {
     "rules": "firestore.rules"
   },
-  "storage": {
-    "rules": "storage.rules"
-  }
+  "storage": [
+    {
+      "target": "steady-media",
+      "rules": "storage.rules"
+    }
+  ]
 }

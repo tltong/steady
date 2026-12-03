@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "steady-da7ef"
+  },
+  "targets": {
+    "steady-da7ef": {
+      "storage": {
+        "steady-media": ["steady-da7ef.firebasestorage.app"]
+      }
+    },
+    "demo-steady": {
+      "storage": {
+        "steady-media": ["demo-steady.appspot.com"]
+      }
+    }
   }
 }
