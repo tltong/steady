@@ -1,44 +1,16 @@
-name: Verify Steady Firebase release access
+name: Verify the public Steady Firebase configuration
 
 on:
   workflow_dispatch:
-    inputs:
-      deploy:
-        description: Keep disabled for this read-only check
-        type: boolean
-        default: false
 
 jobs:
   verify:
-    if: github.ref == 'refs/heads/codex/steady-firebase-release-check' && !inputs.deploy
+    if: github.ref == 'refs/heads/codex/steady-firebase-release-check'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Authenticate existing Steady deploy account
-        uses: google-github-actions/auth@v3
-        with:
-          project_id: steady-da7ef
-          workload_identity_provider: ${{ vars.FIREBASE_DEPLOY_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
-
-      - name: Install Firebase CLI
-        run: npm install --global firebase-tools@14.27.0
-
-      - name: List deployed Cloud Functions
-        run: firebase functions:list --project steady-da7ef --non-interactive
-
-      - name: List Firestore databases
-        run: firebase firestore:databases:list --project steady-da7ef --non-interactive
-
-      - name: List Firebase Hosting sites
-        run: firebase hosting:sites:list --project steady-da7ef --non-interactive
+      - name: Read public Firebase Hosting configuration
+        run: |
+          curl --fail --silent --show-error https://steady-da7ef.web.app/__/firebase/init.json |
+            jq -er 'select(.projectId == "steady-da7ef") | .storageBucket | select(type == "string" and length > 0)'
