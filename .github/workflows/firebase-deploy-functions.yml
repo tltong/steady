@@ -1,4 +1,4 @@
-name: Verify the public Steady Firebase configuration
+name: Verify the live Steady release
 
 on:
   workflow_dispatch:
@@ -10,7 +10,24 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Read public Firebase Hosting configuration
+      - uses: actions/checkout@v4
+        with:
+          ref: c1a870354940c5c2c314234f52ad6ffc25208571
+          persist-credentials: false
+      - name: Verify the public site and Firebase configuration
         run: |
-          curl --fail --silent --show-error https://steady-da7ef.web.app/__/firebase/init.json |
-            jq -er 'select(.projectId == "steady-da7ef") | .storageBucket | select(type == "string" and length > 0)'
+          site=https://steady-da7ef.web.app
+          release=$(git rev-parse HEAD)
+          check_dir=$(mktemp -d)
+          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/?release=$release" -o "$check_dir/home.html"
+          cmp "$check_dir/home.html" public/features/account/pages/home/index.html
+          echo 'The production homepage matches the selected release.'
+
+          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/welcome?release=$release" -o "$check_dir/welcome.html"
+          cmp "$check_dir/welcome.html" public/features/programme/pages/welcome/index.html
+          echo 'The production welcome page matches the selected release.'
+
+          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/api/health" |
+            jq -e '.ok == true and .service == "steady"'
+          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/__/firebase/init.json" |
+            jq -e '.projectId == "steady-da7ef" and .storageBucket == "steady-da7ef.firebasestorage.app"'
