@@ -740,9 +740,9 @@ async function studentDetail(home, student, tab) {
 }
 
 async function trainerPage() {
-  const home = await api("/api/trainer");
   const route = page.searchParams.get("tab");
   const student = page.searchParams.get("student");
+  const home = await api(!student && route === "profile" ? "/api/trainer" : "/api/trainer?view=overview");
   if (student) return studentDetail(home, student, route);
   const tab = ({ template: "diet-plans", "exercise-templates": "exercise-plans" })[route] ?? route;
   navigation([
