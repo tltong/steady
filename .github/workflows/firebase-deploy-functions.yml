@@ -12,20 +12,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c1a870354940c5c2c314234f52ad6ffc25208571
+          ref: 6a4cb705bef7416e18ec169aaf751f219c77eae5
           persist-credentials: false
       - name: Verify the public site and Firebase configuration
         run: |
           site=https://steady-da7ef.web.app
           release=$(git rev-parse HEAD)
           check_dir=$(mktemp -d)
-          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/?release=$release" -o "$check_dir/home.html"
-          cmp "$check_dir/home.html" public/features/account/pages/home/index.html
-          echo 'The production homepage matches the selected release.'
+          check_file() {
+            local route=$1
+            local expected=$2
+            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route?release=$release" -o "$check_dir/asset"
+            cmp "$check_dir/asset" "$expected"
+            printf 'Live route matches the release: %s\n' "$route"
+          }
 
-          curl --fail --silent --show-error --max-time 20 --retry 2 "$site/welcome?release=$release" -o "$check_dir/welcome.html"
-          cmp "$check_dir/welcome.html" public/features/programme/pages/welcome/index.html
-          echo 'The production welcome page matches the selected release.'
+          check_file / public/features/account/pages/home/index.html
+          check_file /welcome public/features/programme/pages/welcome/index.html
+          check_file /dashboard public/features/programme/pages/dashboard/index.html
+          check_file /admin/levels public/features/admin/pages/admin/index.html
+          check_file /features/account/account_module.js public/features/account/account_module.js
+          check_file /features/admin/pages/admin/admin.js public/features/admin/pages/admin/admin.js
+          check_file /features/programme/pages/dashboard/dashboard.js public/features/programme/pages/dashboard/dashboard.js
 
           curl --fail --silent --show-error --max-time 20 --retry 2 "$site/api/health" |
             jq -e '.ok == true and .service == "steady"'
