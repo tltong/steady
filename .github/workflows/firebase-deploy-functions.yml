@@ -17,14 +17,15 @@ jobs:
       - name: Verify the public site and Firebase configuration
         run: |
           site=https://steady-da7ef.web.app
-          release=$(git rev-parse HEAD)
           check_dir=$(mktemp -d)
           check_file() {
             local route=$1
             local expected=$2
-            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route?release=$release" -o "$check_dir/asset"
+            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route" \
+              -D "$check_dir/headers" -o "$check_dir/asset"
             cmp "$check_dir/asset" "$expected"
             printf 'Live route matches the release: %s\n' "$route"
+            awk 'tolower($1) == "cache-control:" { print }' "$check_dir/headers"
           }
 
           check_file / public/features/account/pages/home/index.html
