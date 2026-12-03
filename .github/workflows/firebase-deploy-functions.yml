@@ -13,10 +13,13 @@ on:
       commit_sha:
         description: Full approved commit SHA of that pull request
         type: string
+      first_admin_uid:
+        description: Verified account ID to grant admin access for tltong2
+        type: string
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && inputs.pull_request == '' && inputs.commit_sha == ''
+    if: github.ref == 'refs/heads/main' && inputs.pull_request == '' && inputs.commit_sha == '' && inputs.first_admin_uid == ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,7 +57,7 @@ jobs:
         run: firebase deploy --only functions:healthCheck --project steady-da7ef --non-interactive
 
   release:
-    if: github.ref == 'refs/heads/main' && (inputs.pull_request != '' || inputs.commit_sha != '')
+    if: github.ref == 'refs/heads/main' && inputs.first_admin_uid == '' && (inputs.pull_request != '' || inputs.commit_sha != '')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -134,19 +137,10 @@ jobs:
           firebase firestore:databases:list --project "$GCLOUD_PROJECT" --non-interactive
           firebase functions:secrets:get OPENAI_API_KEY --project "$GCLOUD_PROJECT" --non-interactive
 
-      - name: Prepare the first Steady admin
-        if: inputs.deploy
-        working-directory: release
-        env:
-          STEADY_ADMIN_PIN: ${{ secrets.STEADY_ADMIN_PIN }}
+      - name: Verify Firebase Authentication
+        working-directory: release/functions
         run: |
-          if [[ -n "$STEADY_ADMIN_PIN" ]]; then
-            printf '%s\n' "$STEADY_ADMIN_PIN" | node functions/scripts/bootstrap_admin.js
-          fi
-
-          cd functions
           node <<'NODE'
-          const { accounts } = require("./utils/firebase/auth.js");
           const { GoogleAuth } = require("google-auth-library");
 
           async function verify() {
@@ -156,13 +150,6 @@ jobs:
             });
             if (data.signIn?.email?.enabled !== true) {
               throw new Error("Enable Email/Password in Firebase Authentication before publishing Hosting.");
-            }
-            const admin = await accounts().getUserByEmail("tltong2@accounts.steady-da7ef.web.app").catch(error => {
-              if (error.code === "auth/user-not-found") return null;
-              throw error;
-            });
-            if (!admin || admin.disabled || admin.customClaims?.steadyAdmin !== true) {
-              throw new Error("Set the STEADY_ADMIN_PIN Actions secret to create the first admin before publishing Hosting.");
             }
           }
 
@@ -188,3 +175,61 @@ jobs:
           channelId: live
           projectId: steady-da7ef
           entryPoint: release
+
+  grant-first-admin:
+    if: github.ref == 'refs/heads/main' && inputs.first_admin_uid != '' && inputs.pull_request == '' && inputs.commit_sha == '' && !inputs.deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: steady-first-admin
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Firebase Admin SDK
+        run: npm ci --prefix functions
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: steady-da7ef
+          workload_identity_provider: ${{ vars.FIREBASE_DEPLOY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Grant admin access to the verified account
+        working-directory: functions
+        env:
+          STEADY_FIRST_ADMIN_UID: ${{ inputs.first_admin_uid }}
+        run: |
+          node <<'NODE'
+          const { initializeApp } = require("firebase-admin/app");
+          const { getAuth } = require("firebase-admin/auth");
+
+          async function grant() {
+            const uid = process.env.STEADY_FIRST_ADMIN_UID;
+            if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid ?? "")) throw new Error("Enter a valid Firebase account ID.");
+
+            const auth = getAuth(initializeApp({ projectId: "steady-da7ef" }));
+            const user = await auth.getUser(uid);
+            if (user.email !== "tltong2@accounts.steady-da7ef.web.app" || user.disabled) {
+              throw new Error("That account ID does not belong to the active tltong2 account.");
+            }
+            if (user.customClaims?.steadyAdmin !== true) {
+              await auth.setCustomUserClaims(uid, { ...user.customClaims, steadyAdmin: true });
+            }
+            console.log("Admin access is configured for tltong2.");
+          }
+
+          grant().catch(error => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
