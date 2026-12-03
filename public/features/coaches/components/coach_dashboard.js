@@ -739,10 +739,43 @@ async function studentDetail(home, student, tab) {
   content.append(summary, details);
 }
 
+function showCoachProfile(home) {
+  const nameCard = coachNameCard(home.profile);
+  const files = panel("Profile photos and CV");
+  const notice = el("p", "Loading photos and CV…", "trainer-hint");
+  notice.setAttribute("role", "status");
+  const retry = btn("Retry loading files", loadFiles);
+  retry.hidden = true;
+  files.append(notice, retry);
+  content.replaceChildren(nameCard, inviteCard(home), files);
+
+  async function loadFiles() {
+    retry.hidden = true;
+    notice.textContent = "Loading photos and CV…";
+    let timer;
+    try {
+      const data = await Promise.race([
+        api("/api/trainer"),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Profile files timed out.")), 12000);
+        }),
+      ]);
+      profilePage({ ...home, profile: { ...data.profile, ...home.profile } }, nameCard);
+    } catch {
+      notice.textContent = "Couldn’t load your profile files. Your display name and invite code are still available.";
+      retry.hidden = false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  void loadFiles();
+}
+
 async function trainerPage() {
   const route = page.searchParams.get("tab");
   const student = page.searchParams.get("student");
-  const home = await api(!student && route === "profile" ? "/api/trainer" : "/api/trainer?view=overview");
+  const home = await api("/api/trainer?view=overview");
   if (student) return studentDetail(home, student, route);
   const tab = ({ template: "diet-plans", "exercise-templates": "exercise-plans" })[route] ?? route;
   navigation([
@@ -752,7 +785,7 @@ async function trainerPage() {
     ["Profile", "/coach?tab=profile", tab === "profile"],
   ]);
   if (tab === "diet-plans" || tab === "exercise-plans") return coachPlansPage(home, tab === "diet-plans" ? "diet" : "exercise");
-  else if (tab === "profile") profilePage(home, coachNameCard(home.profile));
+  else if (tab === "profile") showCoachProfile(home);
   else {
     studentList(home);
     content.prepend(inviteCard(home));
