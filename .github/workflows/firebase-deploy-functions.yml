@@ -4,13 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Deploy healthCheck to production
+        description: Publish the selected release to production
         type: boolean
         default: false
+      pull_request:
+        description: Open pull request for a full Firebase release
+        type: string
+      commit_sha:
+        description: Full approved commit SHA of that pull request
+        type: string
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.pull_request == '' && inputs.commit_sha == ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -46,3 +52,139 @@ jobs:
       - name: Deploy healthCheck
         if: inputs.deploy
         run: firebase deploy --only functions:healthCheck --project steady-da7ef --non-interactive
+
+  release:
+    if: github.ref == 'refs/heads/main' && (inputs.pull_request != '' || inputs.commit_sha != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    concurrency:
+      group: steady-hosting-production
+      cancel-in-progress: false
+    env:
+      GCLOUD_PROJECT: steady-da7ef
+    steps:
+      - name: Verify the selected pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STEADY_PULL_REQUEST: ${{ inputs.pull_request }}
+          STEADY_APPROVED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          if [[ ! "$STEADY_PULL_REQUEST" =~ ^[1-9][0-9]*$ || ! "$STEADY_APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Enter the pull request number and its full, approved commit SHA.' >&2
+            exit 1
+          fi
+
+          pull_request=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$STEADY_PULL_REQUEST")
+          if ! jq -e --arg repo "$GITHUB_REPOSITORY" --arg head "$STEADY_APPROVED_SHA" --arg base "$GITHUB_SHA" '
+            .state == "open" and .base.ref == "main" and .base.sha == $base and
+            .head.repo.full_name == $repo and .head.sha == $head
+          ' <<< "$pull_request" >/dev/null; then
+            echo 'Use the current head of an open pull request in this repository targeting main.' >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: release
+
+      - name: Check the release tree
+        working-directory: release
+        run: |
+          source_base=$(git merge-base "$GITHUB_SHA" HEAD)
+          if ! git diff --quiet "$source_base" "$GITHUB_SHA" -- public functions firebase.json .firebaserc firestore.rules storage.rules; then
+            echo 'Main has Firebase app changes missing from this release. Update the pull request before deploying.' >&2
+            exit 1
+          fi
+
+          if git ls-tree -r HEAD -- public functions firebase.json .firebaserc firestore.rules storage.rules |
+              awk '$1 == "120000" || $1 == "160000" { found=1 } END { exit !found }'; then
+            echo 'Firebase release paths must contain regular files.' >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check the Firebase release
+        working-directory: release
+        run: |
+          npm ci --prefix functions
+          npm run check --prefix functions
+          node --test tests/programme.test.mjs
+          npm install --global firebase-tools@14.27.0
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: steady-da7ef
+          workload_identity_provider: ${{ vars.FIREBASE_DEPLOY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Verify production Firebase access
+        working-directory: release
+        run: |
+          firebase functions:list --project "$GCLOUD_PROJECT" --non-interactive
+          firebase firestore:databases:list --project "$GCLOUD_PROJECT" --non-interactive
+          firebase functions:secrets:get OPENAI_API_KEY --project "$GCLOUD_PROJECT" --non-interactive
+
+      - name: Prepare the first Steady admin
+        if: inputs.deploy
+        working-directory: release
+        env:
+          STEADY_ADMIN_PIN: ${{ secrets.STEADY_ADMIN_PIN }}
+        run: |
+          if [[ -n "$STEADY_ADMIN_PIN" ]]; then
+            printf '%s\n' "$STEADY_ADMIN_PIN" | node functions/scripts/bootstrap_admin.js
+          fi
+
+          cd functions
+          node <<'NODE'
+          const { accounts } = require("./utils/firebase/auth.js");
+          const { GoogleAuth } = require("google-auth-library");
+
+          async function verify() {
+            const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] });
+            const { data } = await auth.request({
+              url: "https://identitytoolkit.googleapis.com/admin/v2/projects/steady-da7ef/config",
+            });
+            if (data.signIn?.email?.enabled !== true) {
+              throw new Error("Enable Email/Password in Firebase Authentication before publishing Hosting.");
+            }
+            const admin = await accounts().getUserByEmail("tltong2@accounts.steady-da7ef.web.app").catch(error => {
+              if (error.code === "auth/user-not-found") return null;
+              throw error;
+            });
+            if (!admin || admin.disabled || admin.customClaims?.steadyAdmin !== true) {
+              throw new Error("Set the STEADY_ADMIN_PIN Actions secret to create the first admin before publishing Hosting.");
+            }
+          }
+
+          verify().catch(error => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Deploy Security Rules and background Functions
+        if: inputs.deploy
+        working-directory: release
+        run: |
+          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive \
+            --only firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
+
+      - name: Publish Hosting
+        if: inputs.deploy
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STEADY_DA7EF }}
+          channelId: live
+          projectId: steady-da7ef
+          entryPoint: release
