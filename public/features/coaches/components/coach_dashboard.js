@@ -141,10 +141,10 @@ function removePlanControl(track, plan, onRemove) {
   return box;
 }
 
-function savedPlanList({ message }, track, plans, adopt, counts) {
+function savedPlanList({ message }, track, plans, counts) {
   const card = panel(`Saved ${track} plans`);
   const list = el("ul", undefined, "trainer-student-list");
-  const empty = el("p", `Adopt the default ${track} plan or create your own.`);
+  const empty = el("p", "No saved plans yet.");
   empty.hidden = Boolean(plans.length);
   const create = link(`New ${track} plan`, editorUrl(track, "new"), "button");
   for (const plan of plans) {
@@ -165,7 +165,7 @@ function savedPlanList({ message }, track, plans, adopt, counts) {
     list.append(item);
   }
   const actions = el("div", undefined, "trainer-row-actions");
-  actions.append(adopt, create);
+  actions.append(create);
   card.append(actions, empty, list);
   return card;
 }
@@ -267,6 +267,14 @@ async function coachPlansPage(screen, track) {
       page.searchParams.get("fromStudent"), false, page.searchParams.has("edit"));
     return;
   }
+  if (!selected) {
+    const plans = await dashboard.plans(track);
+    if (!content.isConnected) return;
+    const counts = plans.length ? dashboard.studentPlanCounts(track).catch(() => null) : null;
+    content.replaceChildren(savedPlanList(screen, track, plans, counts));
+    if (page.searchParams.has("deleted")) message("Plan removed.");
+    return;
+  }
   function showSaved(plan, text) {
     if (!content.isConnected) return;
     history.replaceState(null, "", editorUrl(track, plan.id));
@@ -283,14 +291,6 @@ async function coachPlansPage(screen, track) {
       writing = false;
     }
   }, adopt), "button");
-  if (!selected) {
-    const plans = await dashboard.plans(track);
-    if (!content.isConnected) return;
-    const counts = plans.length ? dashboard.studentPlanCounts(track).catch(() => null) : null;
-    content.replaceChildren(savedPlanList(screen, track, plans, adopt, counts));
-    if (page.searchParams.has("deleted")) message("Plan removed.");
-    return;
-  }
   const defaults = await dashboard.defaultPlan(track);
   const name = field("", { required: true, maxLength: 80 });
   const { form, use } = planEditor(screen, track, [freshLevel(track)], {
