@@ -1,4 +1,5 @@
 import { requireAccount, setOnboarding } from "../account/account_module.js";
+import { currentUser } from "../../utils/firebase/auth.js";
 import { coachProfileFor, readCoachLink, readCoachLinkHistory } from "../coach_links/coach_links_module.js";
 import { readCalorieReviews } from "../calorie_review/calorie_review_module.js";
 import { programmeCommitments } from "./application/commitments.js";
@@ -79,7 +80,7 @@ async function showPlan(uid, state, track) {
   if (start > today) {
     return { state: "scheduled", start, revision, refreshIn, linked };
   }
-  const [diet, exercise] = await Promise.all(tracks.map(kind => getHistory(uid, state, kind)));
+  const [diet, exercise] = await (state.histories ??= Promise.all(tracks.map(kind => getHistory(uid, state, kind))));
   const frame = (track === "diet" ? diet : exercise).at(-1);
   if (!frame) throw new Error("Your plan is temporarily unavailable.");
   if (track === "diet" && !frame.rules.length) return { state: "rules-pending", refreshIn, linked };
@@ -94,6 +95,25 @@ async function showPlan(uid, state, track) {
 }
 
 const conflict = message => Object.assign(new Error(message), { status: 409 });
+
+export async function loadMemberPlanSnapshot(memberId) {
+  const account = await requireAccount();
+  if (account.id !== memberId) throw Object.assign(new Error("Sign in to open your plan."), { status: 401 });
+  const uid = requireMember(account);
+  const now = new Date();
+  const state = await context(uid, now);
+  return {
+    linked: Boolean(state.link),
+    refreshAt: now.getTime() + state.calendar.refreshIn,
+    async read(track) {
+      if (!isTrack(track)) throw new Error("Choose a plan.");
+      if ((await currentUser())?.uid !== uid) {
+        throw Object.assign(new Error("Sign in to open your plan."), { status: 401 });
+      }
+      return showPlan(uid, state, track);
+    },
+  };
+}
 
 async function changeDiet(uid, plan, change, today) {
   const days = datesOfWeek(plan.week).filter(date => date <= today);

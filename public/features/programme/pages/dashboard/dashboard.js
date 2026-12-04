@@ -1,10 +1,11 @@
 import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
+import { readCoachLink } from "/features/coach_links/coach_links_module.js";
 import { requestSteady } from "/utils/steady_request.js";
 import { studentPane } from "../../components/member_tools.js?v=team-photos-1";
 import { progressPane } from "/utils/ui/progress/progress.js";
 import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=calorie-retry-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
-import { noonaCoaches } from "/features/programme/programme_module.js";
+import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=member-panes-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js";
 
@@ -25,8 +26,9 @@ const openProgress = progressPane(otherPanes.progress);
 const showCalorieReview = calorieReviewWizard(() => navigateDashboard(new URL("/dashboard?plan=progress", location.href)));
 const openMessages = coachHistoryPane(otherPanes.messages);
 const messagesTab = tabs.find(tab => tab.dataset.dashboardPane === "messages");
-let coachLinked = document.body.dataset.coachLinked === "true";
-messagesTab.hidden = coachLinked;
+let coachLinked;
+let memberId;
+let linkRequest;
 const startForm = document.querySelector("#diet-start-form");
 const startPlan = document.querySelector("#diet-start-plan");
 const calendarDays = document.querySelector("#diet-calendar-days");
@@ -113,7 +115,6 @@ let visibleMonth;
 let busy = false;
 let signingOut = false;
 let resetRevision;
-let refreshAt = Infinity;
 let refreshTimer;
 let currentPane;
 let exercise = false;
@@ -122,6 +123,9 @@ let coachProfile = selectedCoach();
 let renderedCoach;
 let teamRead = 0;
 let programmeRequested = false;
+// Reuse a just-read default plan during quick pane switches in this document.
+const planReuseMs = 10_000;
+let reusablePlan;
 
 function isProgrammePane() {
   return currentPane === "diet" || currentPane === "exercise";
@@ -143,14 +147,26 @@ function updateCoachTeam(team) {
   updateGourmetPhotos();
 }
 
-function updateCoachLink(linked) {
+function updateCoachLink(linked, refresh = true) {
   if (typeof linked !== "boolean") return;
-  const changed = coachLinked !== linked;
+  const first = coachLinked === undefined;
+  const changed = !first && coachLinked !== linked;
   coachLinked = linked;
   messagesTab.hidden = linked;
-  if (!changed) return;
+  if (changed) reusablePlan = undefined;
   if (linked && currentPane === "messages") navigateDashboard(new URL("/dashboard?plan=coaches", location.href), true);
-  else if (isProgrammePane()) refreshPlan();
+  else if (first && currentPane === "messages") openMessages();
+  else if (changed && refresh && isProgrammePane()) refreshPlan();
+}
+
+function confirmCoachLink() {
+  if (coachLinked !== undefined || linkRequest) return;
+  linkRequest = readCoachLink(memberId).then(link => {
+    if (coachLinked === undefined) updateCoachLink(Boolean(link));
+  }).catch(() => {
+    // The history request has its own access check and can show an error.
+    if (coachLinked === undefined && currentPane === "messages") openMessages();
+  }).finally(() => { linkRequest = undefined; });
 }
 
 async function syncCoachTeam() {
@@ -202,7 +218,7 @@ function openProgramme() {
   coach.dataset.coach = exercise ? "exercise" : "diet";
   paneLoading.hidden = true;
   programme.hidden = false;
-  refreshPlan();
+  refreshPlan(true);
 }
 
 function openDashboard(url, focus = false) {
@@ -238,7 +254,10 @@ function openDashboard(url, focus = false) {
     if (currentPane === "coaches") openCoaches();
     if (currentPane === "weight") openWeight(url.searchParams.get("entry") === "start");
     if (currentPane === "progress") openProgress();
-    if (currentPane === "messages") openMessages();
+    if (currentPane === "messages") {
+      if (coachLinked === undefined) confirmCoachLink();
+      else openMessages();
+    }
   }
   if (focus) heading.focus({ preventScroll: true });
 }
@@ -675,7 +694,7 @@ function showLevelProgress(plan) {
     : finished ? `Milestone · All ${exercise ? "exercise" : "diet"} levels complete. Maintenance starts once both tracks are cleared.` : "";
 }
 
-function displayPlan(plan) {
+function displayPlan(plan, deadline = Date.now() + Math.max(1000, plan.refreshIn + 250)) {
   state = plan;
   showCalorieReview(currentPane === "diet" && !exercise && (isAdmin || plan.state === "active"));
   programmeStage.hidden = plan.state !== "active" || !plan.levelCount;
@@ -752,11 +771,11 @@ function displayPlan(plan) {
   }
 
   clearTimeout(refreshTimer);
-  refreshAt = Date.now() + Math.max(1000, plan.refreshIn + 250);
-  refreshTimer = setTimeout(refreshPlan, refreshAt - Date.now());
+  refreshTimer = setTimeout(refreshPlan, deadline - Date.now());
 }
 
 async function planRequest(change, path = exercise ? "/api/exercise" : "/api/diet") {
+  if (change) reusablePlan = undefined;
   const response = await requestSteady(path, change && {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -781,8 +800,11 @@ async function runPlanTask(task, undo) {
   try {
     await task();
   } catch (error) {
+    if (error.status === 401) window.location.replace("/");
     undo?.();
-    showPlanError(error instanceof TypeError ? "Couldn’t connect. Please try again." : error.message);
+    showPlanError(error.code === "permission-denied" ? "You don’t have access to that action."
+      : error instanceof TypeError || ["unavailable", "deadline-exceeded"].includes(error.code) ? "Couldn’t connect. Please try again."
+      : error.message);
     refreshNeeded = error.status === 409;
   } finally {
     busy = false;
@@ -793,33 +815,48 @@ async function runPlanTask(task, undo) {
   }
 }
 
-function refreshPlan() {
+function refreshPlan(reuse = false) {
   if (!isProgrammePane()) return;
   if (busy) {
     refreshTimer = setTimeout(refreshPlan, 400);
     return;
   }
+  const track = currentPane;
+  const cached = reuse && reusablePlan?.until > Date.now() ? reusablePlan.snapshot : undefined;
+  if (!cached) reusablePlan = undefined;
   return runPlanTask(async () => {
     document.querySelector("#diet-loading").hidden = Boolean(state);
     retry.hidden = true;
     try {
-      displayPlan(await planRequest());
+      const snapshot = cached ?? await loadMemberPlanSnapshot(memberId);
+      const plan = await snapshot.read(track);
+      updateCoachLink(snapshot.linked, false);
+      if (!cached && !snapshot.linked && !document.hidden) {
+        reusablePlan = { snapshot, until: Math.min(Date.now() + planReuseMs, snapshot.refreshAt) };
+      }
+      if (currentPane === track) displayPlan(plan, snapshot.refreshAt + 250);
     } finally {
       document.querySelector("#diet-loading").hidden = true;
     }
-  }, () => { retry.hidden = false; refreshAt = Infinity; });
+  }, () => {
+    reusablePlan = undefined;
+    retry.hidden = false;
+    confirmCoachLink();
+  });
 }
 
 window.addEventListener("pageshow", event => {
   if (!event.persisted) return;
+  reusablePlan = undefined;
   syncCoachTeam();
   refreshPlan();
 });
 
 document.addEventListener("visibilitychange", () => {
+  reusablePlan = undefined;
   if (document.hidden) return;
   syncCoachTeam();
-  if (coachLinked || refreshAt <= Date.now()) refreshPlan();
+  refreshPlan();
 });
 
 calendarPrevious.addEventListener("click", () => shiftCalendarMonth(-1));
@@ -949,7 +986,7 @@ signOut.addEventListener("click", async () => {
   }
 });
 
-retry.addEventListener("click", refreshPlan);
+retry.addEventListener("click", () => refreshPlan());
 
 main.addEventListener("click", event => {
   const tab = event.target.closest("a[data-dashboard-pane]");
@@ -959,5 +996,10 @@ main.addEventListener("click", event => {
   if (tab.href !== location.href) navigateDashboard(new URL(tab.href));
 });
 window.addEventListener("popstate", () => openDashboard(new URL(location.href), true));
-openDashboard(new URL(location.href));
-startCoachMoments(() => currentPane === "exercise" ? "exercise" : "diet");
+
+export function initializeDashboard(uid) {
+  memberId = uid;
+  openDashboard(new URL(location.href));
+  if (!isProgrammePane()) confirmCoachLink();
+  startCoachMoments(() => currentPane === "exercise" ? "exercise" : "diet");
+}
