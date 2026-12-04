@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function own(uid) { return request.auth != null && request.auth.uid == uid; }
+    function admin() { return request.auth != null && request.auth.token.get('steadyAdmin', false) == true; }
+    function coach() {
+      return request.auth != null &&
+        firestore.get(/databases/(default)/documents/profiles/$(request.auth.uid)).data.trainer == true;
+    }
+    function assignedMember(coachId) {
+      return request.auth != null &&
+        firestore.get(/databases/(default)/documents/coachLinks/$(request.auth.uid)).data.trainerId == coachId;
+    }
+    function previewing(coachId) {
+      return request.auth != null &&
+        firestore.get(/databases/(default)/documents/coachPreviews/$(request.auth.uid)/coaches/$(coachId)).data.expires > request.time.toMillis();
+    }
+    function image(bytes) {
+      return request.resource.size >= 16 && request.resource.size <= bytes &&
+        request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    match /coaches/{uid}/{slot}/{file} {
+      allow read: if own(uid) || admin() || (slot != 'reference' && assignedMember(uid)) ||
+        (uid == 'oppa' && request.auth != null && slot.matches('^workout-.*$')) ||
+        (slot in ['profile-1', 'cv'] && previewing(uid));
+      allow create: if ((own(uid) && coach()) || (uid == 'oppa' && admin() && slot.matches('^workout-.*$'))) && file.matches('^[a-f0-9-]{36}$') &&
+        ((slot == 'cv' && request.resource.size <= 10485760 && request.resource.contentType == 'application/pdf') ||
+         (slot.matches('^(profile-1|reference|ready|building|on-track|ahead|behind|regroup|celebrate|workout-[a-zA-Z0-9-]{1,80})$') &&
+          image(5242880)));
+      allow delete: if (own(uid) && coach()) || (uid == 'oppa' && admin() && slot.matches('^workout-.*$'));
+    }
+
+    match /mealDrafts/{uid}/{week}/{file} {
+      allow read, delete: if own(uid);
+      allow create: if own(uid) && week.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        file.matches('^[a-f0-9-]{36}$') && image(600000);
+    }
+  }
+}

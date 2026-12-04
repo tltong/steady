@@ -1,0 +1,324 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function own(uid) { return signedIn() && request.auth.uid == uid; }
+    function admin() {
+      return signedIn() && request.auth.token.get('steadyAdmin', false) == true;
+    }
+    function profile(uid) {
+      return get(/databases/$(db)/documents/profiles/$(uid)).data;
+    }
+    function coach() { return signedIn() && profile(request.auth.uid).trainer == true; }
+    function member(uid) { return own(uid) && profile(uid).trainer == false; }
+    function link(uid) {
+      return get(/databases/$(db)/documents/coachLinks/$(uid)).data;
+    }
+    function assignedCoach(uid) { return signedIn() && link(uid).trainerId == request.auth.uid; }
+    function assignedMember(coachId) { return signedIn() && link(request.auth.uid).trainerId == coachId; }
+    function canReadMember(uid) { return own(uid) || admin() || assignedCoach(uid); }
+    function previewing(uid) {
+      return signedIn() && get(/databases/$(db)/documents/coachPreviews/$(request.auth.uid)/coaches/$(uid)).data.expires
+          > request.time.toMillis();
+    }
+    function inviteMatches(code, uid) {
+      return code is string && code.matches('^[A-Z0-9]{6}$') &&
+        get(/databases/$(db)/documents/coachInvites/$(code)).data.trainerId == uid;
+    }
+    function date(value) { return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function tokenId(value) { return value is string && value.matches('^[a-f0-9-]{36}$'); }
+    function recent(value, minutes) {
+      return value is int && value >= request.time.toMillis() - minutes * 60000 &&
+        value <= request.time.toMillis() + minutes * 60000;
+    }
+    function textSize(value, max) { return value is string && value.size() <= max; }
+    function track(value) { return value == 'diet' || value == 'exercise'; }
+    function baseJob(data, uid) {
+      return data.uid == uid && data.state == 'queued' && tokenId(data.requestId);
+    }
+    function canQueue() {
+      return resource == null ||
+        (resource.data.requestId != request.resource.data.requestId &&
+          (resource.data.state == 'failed' ||
+            (resource.data.state == 'running' && resource.data.startedAt <= request.time.toMillis() - 360000)));
+    }
+    function validProfile(data) {
+      return data.keys().hasOnly(['username', 'trainer', 'displayName', 'coachTeam', 'greetingName', 'onboarding']) &&
+        data.username is string && data.username.matches('^[a-z0-9][a-z0-9_-]{2,23}$') &&
+        data.trainer is bool && textSize(data.displayName, 80) && textSize(data.greetingName, 40) &&
+        data.coachTeam in ['oppa', 'noona'] && data.onboarding in [null, 'choose', 'oppa'];
+    }
+
+    match /profiles/{uid} {
+      allow get: if canReadMember(uid);
+      allow list: if admin();
+      allow create: if own(uid) && validProfile(request.resource.data) &&
+        !exists(/databases/$(db)/documents/removedAccounts/$(uid)) &&
+        request.auth.token.email == request.resource.data.username + '@accounts.steady-da7ef.web.app' &&
+        (request.resource.data.username != 'tltong2' || request.resource.data.trainer == false);
+      allow update: if own(uid) && validProfile(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coachTeam', 'greetingName', 'onboarding']);
+    }
+
+    match /programmeLevels/{key} {
+      allow read: if signedIn();
+      allow create, update: if admin() && track(request.resource.data.track) &&
+        date(request.resource.data.week) && key == request.resource.data.track + '-' + request.resource.data.week &&
+        request.resource.data.keys().hasOnly(['track', 'week', 'definition']) &&
+        textSize(request.resource.data.definition, 500000);
+    }
+
+    match /programmes/{uid} {
+      function validCommitment(data) {
+        return data == null || (data.keys().hasOnly(['start', 'revision', 'logged']) &&
+          date(data.start) && tokenId(data.revision) && data.logged is bool);
+      }
+      allow get: if canReadMember(uid);
+      allow create, update: if member(uid) && request.resource.data.keys().hasOnly(['diet', 'exercise']) &&
+        validCommitment(request.resource.data.get('diet', null)) && validCommitment(request.resource.data.get('exercise', null));
+      allow delete: if member(uid);
+
+      match /levelChanges/{key} {
+        allow read: if canReadMember(uid);
+        allow create, update: if admin() && request.resource.data.keys().hasOnly(['track', 'week', 'level']) &&
+          track(request.resource.data.track) && date(request.resource.data.week) &&
+          request.resource.data.level is int && request.resource.data.level > 0;
+      }
+
+      match /assignments/{key} {
+        allow read: if canReadMember(uid);
+        allow create, update: if assignedCoach(uid) && request.resource.data.trainerId == request.auth.uid &&
+          request.resource.data.linkId == link(uid).id && track(request.resource.data.track) &&
+          date(request.resource.data.week) && key == request.resource.data.track + '-' + request.resource.data.week &&
+          tokenId(request.resource.data.revision) &&
+          (request.resource.data.definition == null || textSize(request.resource.data.definition, 500000)) &&
+          request.resource.data.keys().hasOnly(['track', 'week', 'linkId', 'trainerId', 'definition',
+            'startingLevel', 'planName', 'sourcePlanId', 'newPlan', 'revision']);
+      }
+
+      match /weights/{period} {
+        allow read: if canReadMember(uid);
+        allow create, update: if member(uid) && (period == 'start' || date(period)) &&
+          request.resource.data.period == period && request.resource.data.grams is int &&
+          request.resource.data.grams >= 1000 && request.resource.data.grams <= 1000000 &&
+          recent(request.resource.data.updatedAt, 10) &&
+          request.resource.data.keys().hasOnly(['period', 'grams', 'updatedAt']);
+        allow delete: if member(uid);
+      }
+
+      match /revisions/{revision}/{kind}/{key} {
+        function known() { return kind in ['dietDays', 'exerciseWeeks', 'workouts']; }
+        function current() {
+          let plan = getAfter(/databases/$(db)/documents/programmes/$(uid)).data;
+          return plan[kind == 'dietDays' ? 'diet' : 'exercise'].revision == revision;
+        }
+        function valid(data) {
+          return (kind == 'dietDays' && date(data.date) && data.date == key &&
+              data.checkedRules is map && data.checkedRules.size() <= 200 && data.completed is bool &&
+              data.keys().hasOnly(['date', 'checkedRules', 'completed'])) ||
+            (kind == 'exerciseWeeks' && data.week == key && date(data.week) &&
+              data.steps is int && data.steps >= 0 && data.steps <= 127 &&
+              data.walks is int && data.walks >= 0 && data.walks <= 127 && data.workouts is int &&
+              data.workouts >= 0 && data.workouts <= 10000 &&
+              data.keys().hasOnly(['week', 'steps', 'walks', 'workouts', 'squatSessions'])) ||
+            (kind == 'workouts' && date(data.week) && date(data.date) && textSize(data.workout, 80) &&
+              data.session is int && data.session >= 1 && data.session <= 100 &&
+              data.keys().hasOnly(['week', 'date', 'workout', 'session']));
+        }
+        allow read: if known() && canReadMember(uid);
+        allow create, update: if member(uid) && current() && valid(request.resource.data);
+        allow delete: if member(uid) && known() && current();
+      }
+    }
+
+    match /coachInviteLookups/{uid} {
+      function fresh(data) {
+        return data.count == 1 && recent(data.startedAt, 1);
+      }
+      function next(data) {
+        return resource.data.startedAt + 15 * 60000 <= request.time.toMillis() ? fresh(data) :
+          data.startedAt == resource.data.startedAt && data.count == resource.data.count + 1;
+      }
+      function valid(data) {
+        return data.keys().hasOnly(['code', 'count', 'startedAt', 'attemptedAt']) &&
+          data.code is string && data.code.matches('^[A-Z0-9]{6}$') &&
+          data.count is int && data.count >= 1 && data.count <= 18 && recent(data.attemptedAt, 1);
+      }
+      allow get: if own(uid);
+      allow create: if member(uid) && valid(request.resource.data) && fresh(request.resource.data);
+      allow update: if member(uid) && valid(request.resource.data) && next(request.resource.data);
+    }
+
+    match /coachInvites/{code} {
+      function attempted() {
+        let lookup = get(/databases/$(db)/documents/coachInviteLookups/$(request.auth.uid)).data;
+        return lookup.code == code && recent(lookup.attemptedAt, 1);
+      }
+      allow get: if signedIn() && attempted();
+      allow create: if coach() && code.matches('^[A-Z0-9]{6}$') &&
+        request.resource.data.keys().hasOnly(['trainerId', 'name']) &&
+        request.resource.data.trainerId == request.auth.uid && textSize(request.resource.data.name, 80) &&
+        getAfter(/databases/$(db)/documents/coachProfiles/$(request.auth.uid)).data.inviteCode == code;
+    }
+
+    match /coachProfiles/{uid} {
+      allow get: if own(uid) || admin() || assignedMember(uid) || previewing(uid);
+      allow create: if own(uid) && coach() && request.resource.data.keys().hasOnly(['name', 'inviteCode']) &&
+        textSize(request.resource.data.name, 80) && request.resource.data.inviteCode.matches('^[A-Z0-9]{6}$') &&
+        getAfter(/databases/$(db)/documents/coachInvites/$(request.resource.data.inviteCode)).data.trainerId == uid;
+      allow update: if own(uid) && coach() && textSize(request.resource.data.name, 80) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+    }
+
+    match /coachPreviews/{uid}/coaches/{coachId} {
+      allow create, update: if member(uid) && request.resource.data.keys().hasOnly(['code', 'expires']) &&
+        inviteMatches(request.resource.data.code, coachId) &&
+        request.resource.data.expires is int && request.resource.data.expires > request.time.toMillis() &&
+        request.resource.data.expires <= request.time.toMillis() + 15 * 60000;
+    }
+
+    match /coachLinks/{uid} {
+      function validLink(data) {
+        return data.keys().hasOnly(['id', 'studentId', 'trainerId', 'startedAt', 'endedAt', 'code']) &&
+          tokenId(data.id) && data.studentId == uid && data.trainerId != uid &&
+          recent(data.startedAt, 10) && data.endedAt == null && inviteMatches(data.code, data.trainerId);
+      }
+      allow get: if own(uid) || admin() || (signedIn() && resource.data.trainerId == request.auth.uid);
+      allow list: if admin() || (signedIn() && resource.data.trainerId == request.auth.uid);
+      allow create: if member(uid) && validLink(request.resource.data) &&
+        getAfter(/databases/$(db)/documents/coachLinks/$(uid)/history/$(request.resource.data.id)).data == request.resource.data;
+      allow delete: if (own(uid) || admin() || assignedCoach(uid)) &&
+        getAfter(/databases/$(db)/documents/coachLinks/$(uid)/history/$(resource.data.id)).data.endedAt is int;
+
+      match /history/{key} {
+        allow read: if canReadMember(uid);
+        allow create: if member(uid) && key == request.resource.data.id &&
+          getAfter(/databases/$(db)/documents/coachLinks/$(uid)).data == request.resource.data &&
+          !exists(/databases/$(db)/documents/coachLinks/$(uid));
+        allow update: if (own(uid) || admin() || assignedCoach(uid)) &&
+          link(uid).id == key && resource.data.endedAt == null && recent(request.resource.data.endedAt, 10) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endedAt']) &&
+          !existsAfter(/databases/$(db)/documents/coachLinks/$(uid));
+      }
+    }
+
+    match /coachLibraries/{uid}/{kind}/{plan} {
+      allow read: if own(uid) || admin();
+      allow create, update: if own(uid) && coach() && track(kind) && tokenId(plan) &&
+        request.resource.data.id == plan && tokenId(request.resource.data.revision) &&
+        textSize(request.resource.data.name, 100) && request.resource.data.levels is list &&
+        request.resource.data.levels.size() <= 20 && request.resource.data.keys().hasOnly(['id', 'name', 'levels', 'revision']);
+      allow delete: if own(uid) && coach();
+    }
+
+    match /coachMedia/{uid}/files/{slot} {
+      allow get: if own(uid) || admin() || (slot != 'reference' && assignedMember(uid)) ||
+        (uid == 'oppa' && signedIn() && slot.matches('^workout-.*$')) ||
+        (slot in ['profile-1', 'cv'] && previewing(uid));
+      allow list: if own(uid) || admin();
+      allow create, update: if ((own(uid) && coach()) || (uid == 'oppa' && admin() && slot.matches('^workout-.*$'))) &&
+        slot.matches('^(profile-1|reference|cv|ready|building|on-track|ahead|behind|regroup|celebrate|workout-[a-zA-Z0-9-]{1,80})$') &&
+        request.resource.data.slot == slot && request.resource.data.keys().hasOnly(['slot', 'path']) &&
+        request.resource.data.path.matches('^coaches/' + uid + '/' + slot + '/[a-f0-9-]{36}$');
+      allow delete: if (own(uid) && coach()) || (uid == 'oppa' && admin() && slot.matches('^workout-.*$'));
+    }
+
+    function coachMediaFile(uid, slot) {
+      return /databases/$(db)/documents/coachMedia/$(uid)/files/$(slot);
+    }
+    function coachReferenceSettings(uid) {
+      return /databases/$(db)/documents/coachMedia/$(uid)/settings/reference;
+    }
+
+    match /coachMedia/{uid}/settings/reference {
+      allow get: if own(uid) && coach();
+      allow create, update: if own(uid) && coach() && request.resource.data.keys().hasOnly(['slot']) &&
+        request.resource.data.slot in ['profile-1', 'reference'] &&
+        existsAfter(coachMediaFile(uid, request.resource.data.slot));
+    }
+
+    match /coachMedia/{uid}/generations/{slot} {
+      function poseSlot() {
+        return slot in ['ready', 'building', 'on-track', 'ahead', 'behind', 'regroup', 'celebrate'];
+      }
+      function hasSelectedReference() {
+        let settings = coachReferenceSettings(uid);
+        let source = exists(settings) ? get(settings).data.slot : 'reference';
+        return request.resource.data.get('referenceSlot', 'reference') == source && exists(coachMediaFile(uid, source));
+      }
+      function requestsProfileThumbnail() {
+        let file = getAfter(coachMediaFile(uid, slot)).data;
+        let data = request.resource.data;
+        return data.keys().hasOnly(['uid', 'slot', 'path', 'state', 'requestId', 'requestedAt']) &&
+          data.uid == uid && data.slot == slot && data.state == 'thumbnail' && tokenId(data.requestId) &&
+          recent(data.requestedAt, 1) && data.path == file.path && !('thumbnail' in file) &&
+          (resource == null || (data.requestId != resource.data.requestId &&
+            (data.path != resource.data.path || resource.data.requestedAt <= request.time.toMillis() - 60000)));
+      }
+      function requestsSavedThumbnail() {
+        let file = get(coachMediaFile(uid, slot)).data;
+        let data = request.resource.data;
+        return resource.data.state == 'complete' && resource.data.uid == uid && resource.data.slot == slot &&
+          file.path == 'coaches/' + uid + '/' + slot + '/' + resource.data.requestId && !('thumbnail' in file) &&
+          data.diff(resource.data).affectedKeys().hasOnly(['thumbnailRequestId', 'thumbnailRequestedAt']) &&
+          tokenId(data.thumbnailRequestId) && data.thumbnailRequestId != resource.data.get('thumbnailRequestId', null) &&
+          recent(data.thumbnailRequestedAt, 1) && resource.data.get('thumbnailRequestedAt', 0) <= request.time.toMillis() - 60000;
+      }
+      allow read: if own(uid) || admin();
+      allow create, update: if own(uid) && coach() && poseSlot() && canQueue() && baseJob(request.resource.data, uid) &&
+        request.resource.data.slot == slot &&
+        request.resource.data.keys().hasOnly(['uid', 'slot', 'requestId', 'state', 'referenceSlot']) &&
+        hasSelectedReference() && !exists(coachMediaFile(uid, slot));
+      allow create, update: if own(uid) && coach() && slot == 'profile-1' && requestsProfileThumbnail();
+      allow update: if own(uid) && coach() && poseSlot() && requestsSavedThumbnail();
+    }
+
+    match /coachMessages/{uid}/messages/{id} {
+      allow read: if own(uid);
+      allow create, update: if member(uid) && date(request.resource.data.day) &&
+        textSize(request.resource.data.key, 120) && id == request.resource.data.day + '-' + request.resource.data.key &&
+        request.resource.data.keys().hasOnly(['day', 'key', 'message', 'receivedAt', 'acknowledgedAt']) &&
+        (request.resource.data.message == null || request.resource.data.message is map);
+    }
+
+    match /calorieReviews/{uid}/drafts/{week} {
+      allow read: if own(uid);
+      allow create, update: if member(uid) && date(week) && request.resource.data.week == week &&
+        date(request.resource.data.day) && tokenId(request.resource.data.revision) &&
+        textSize(request.resource.data.note, 900) && request.resource.data.meals is map &&
+        request.resource.data.keys().hasOnly(['week', 'day', 'note', 'meals', 'revision']);
+      allow delete: if own(uid) &&
+        (!exists(/databases/$(db)/documents/calorieReviews/$(uid)/jobs/$(week)) ||
+          get(/databases/$(db)/documents/calorieReviews/$(uid)/jobs/$(week)).data.state == 'failed');
+    }
+
+    match /calorieReviews/{uid}/jobs/{week} {
+      allow read: if own(uid);
+      allow create, update: if member(uid) && canQueue() && baseJob(request.resource.data, uid) &&
+        date(week) && request.resource.data.week == week && date(request.resource.data.day) &&
+        tokenId(request.resource.data.revision) && tokenId(request.resource.data.planRevision) &&
+        request.resource.data.keys().hasOnly(['uid', 'week', 'day', 'revision', 'planRevision', 'requestId', 'state']) &&
+        get(/databases/$(db)/documents/calorieReviews/$(uid)/drafts/$(week)).data.revision == request.resource.data.revision;
+    }
+
+    match /calorieReviews/{uid}/completion/{week} {
+      allow read: if own(uid);
+      allow create, update: if member(uid) && canQueue() && baseJob(request.resource.data, uid) &&
+        date(week) && request.resource.data.week == week &&
+        (request.resource.data.profile == null || request.resource.data.profile is map) &&
+        request.resource.data.keys().hasOnly(['uid', 'week', 'profile', 'requestId', 'state']) &&
+        exists(/databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week));
+    }
+
+    match /adminRemovalRequests/{id} {
+      allow get: if admin() && resource.data.actor == request.auth.uid;
+      allow create: if admin() && tokenId(id) && request.resource.data.requestId == id &&
+        request.resource.data.actor == request.auth.uid && request.resource.data.state == 'queued' &&
+        request.resource.data.uid is string && request.resource.data.uid != request.auth.uid &&
+        request.resource.data.keys().hasOnly(['actor', 'uid', 'requestId', 'state']);
+    }
+
+    match /calorieReviews/{uid}/weeks/{week} { allow read: if own(uid); }
+    match /calorieReviews/{uid}/summaries/{week} { allow read: if canReadMember(uid); }
+  }
+}

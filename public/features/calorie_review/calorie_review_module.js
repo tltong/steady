@@ -1,0 +1,99 @@
+import { jobCanRestart } from "../../utils/firebase/crud.js";
+import { requireAccount } from "../account/account_module.js";
+import { readCoachLink } from "../coach_links/coach_links_module.js";
+import {
+  estimateDraft, finishEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob, readReviews, readSummaries, saveDraft,
+} from "./infrastructure/review_repository.js";
+
+const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
+const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+export const readCalorieReviews = readSummaries;
+
+export async function draftPhoto(id, week) {
+  const account = await requireAccount();
+  const photo = await readDraftPhoto(account.id, week, id);
+  return URL.createObjectURL(photo);
+}
+
+async function saveReviewDraft(uid, form, week, days) {
+  const data = JSON.parse(form.get("draft"));
+  if (!days.includes(data.day) || typeof data.note !== "string" || data.note.length > 900) {
+    throw new Error("Choose a day that has already arrived this week and check your notes.");
+  }
+  const existing = await readDraft(uid, week);
+  if ((existing?.revision ?? null) !== data.revision) {
+    throw new Error("The draft changed. Reopen the review and try again.");
+  }
+  const uploads = [];
+  const meals = {};
+  for (const meal of mealNames) {
+    const selection = data.meals[meal];
+    const files = form.getAll(meal);
+    if (!Array.isArray(selection.ids) || selection.ids.length + files.length > 3 ||
+        (selection.skipped && (selection.ids.length || files.length)) ||
+        new Set(selection.ids).size !== selection.ids.length ||
+        selection.ids.some(id => !existing?.meals[meal].ids.includes(id)) ||
+        String(selection.note ?? "").length > 900) {
+      throw new Error("Keep up to three photos per meal, or mark it as skipped.");
+    }
+    const ids = [...selection.ids];
+    for (const file of files) {
+      if (!(file instanceof File) || file.size < 16 || file.size > 600000 || !imageTypes.has(file.type)) {
+        throw new Error("Use JPG, PNG or WebP photos.");
+      }
+      const id = crypto.randomUUID();
+      ids.push(id);
+      uploads.push({ id, file });
+    }
+    meals[meal] = { ids, skipped: Boolean(selection.skipped), note: String(selection.note ?? "").trim() };
+  }
+  const draft = { week, day: data.day, note: data.note.trim(), meals, revision: crypto.randomUUID() };
+  await saveDraft(uid, draft, data.revision, uploads);
+  return { draft };
+}
+
+export async function calorieReview(plan, calendar, body, editingDraft, weights) {
+  const account = await requireAccount();
+  if (account.trainer || plan.state !== "active") {
+    throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
+  }
+  const uid = account.id;
+  const week = calendar.monday;
+  const days = plan.days.filter(day => day.editable).map(day => day.date);
+  if (editingDraft) return saveReviewDraft(uid, body, week, days);
+  if (body?.action === "estimate") {
+    const current = await readDraft(uid, week);
+    if (!current || current.revision !== body.revision || !days.includes(current.day)) {
+      throw new Error("The draft changed. Reopen the review and try again.");
+    }
+    const meals = Object.values(current.meals);
+    if (meals.some(meal => !meal.skipped && !meal.ids.length) || !meals.some(meal => meal.ids.length)) {
+      throw new Error("Add at least one photo and mark meals without photos as skipped.");
+    }
+    await estimateDraft(uid, week, current.day, current.revision, plan.revision);
+    return { review: await readReview(uid, week) };
+  }
+  if (body) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.week) || body.week > week) throw new Error("Choose this week’s review.");
+    const previous = await readReview(uid, body.week);
+    if (!previous?.estimate) throw new Error("Estimate your meals first.");
+    if (!previous.finished) await finishEstimate(uid, body.week, body.profile);
+    return { review: await readReview(uid, body.week) };
+  }
+  void pruneOldDrafts(uid, week).catch(() => undefined);
+  const [draft, all, job, link] = await Promise.all([
+    readDraft(uid, week), readReviews(uid), readReviewJob(uid, week), readCoachLink(uid),
+  ]);
+  const review = all.find(row => row.week === week) ?? null;
+  const latest = all.filter(row => row.profile).sort((a, b) => b.profileSavedAt - a.profileSavedAt)[0];
+  const measured = weights.findLast(row => row.period !== "start") ?? weights.find(row => row.period === "start");
+  const profile = { ...latest?.profile };
+  if (measured && (!latest || measured.updatedAt > latest.profileSavedAt)) profile.weight = measured.grams / 1000;
+  return {
+    days, available: true, profile, review, draft: review?.estimate ? null : draft ?? null,
+    pending: !jobCanRestart(job) && ["queued", "running"].includes(job.state), team: link ? null : account.coachTeam,
+  };
+}
+
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal } from "./components/calorie_review.js";

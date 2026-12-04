@@ -1,0 +1,83 @@
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { readAccount } = require("../account/account_module.js");
+const { readProgramme } = require("../programme/programme_module.js");
+const { runJob } = require("../../utils/firebase/job.js");
+const { estimateCalories, MealEstimateError, openAiKey } = require("../../utils/llm/llm_utils.js");
+const { calorieProfile, compareCalories } = require("./domain/calorie_profile.js");
+const { firstBytesMatch, meals, validDraft } = require("./domain/photos.js");
+const {
+  estimateQueue, finishQueue, readDraft, readPhoto, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews,
+} = require("./infrastructure/review_repository.js");
+
+const formatDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" });
+
+function todayInMalaysia() {
+  const parts = Object.fromEntries(formatDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function isWeekDay(week, day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const monday = new Date(week + "T00:00:00Z");
+  const date = new Date(day + "T00:00:00Z");
+  return monday.getUTCDay() === 1 && date >= monday && date - monday < 7 * 86_400_000;
+}
+
+async function loadGroups(uid, week, draft) {
+  return Promise.all(meals.map(async meal => {
+    const { ids, note } = draft.meals[meal];
+    const photos = await Promise.all(ids.map(async id => {
+      const { bytes, type } = await readPhoto(uid, week, id);
+      if (!firstBytesMatch(bytes, type)) throw new Error("Invalid meal photo.");
+      return new File([bytes], meal, { type });
+    }));
+    return { meal, note, photos };
+  }));
+}
+
+const estimateMealPhotos = onDocumentWritten({
+  document: "calorieReviews/{uid}/jobs/{week}",
+  secrets: [openAiKey],
+  timeoutSeconds: 120,
+  memory: "512MiB",
+  maxInstances: 4,
+}, async event => {
+  const { uid, week } = event.params;
+  await runJob(event, estimateQueue(uid, week), async job => {
+    const [account, programme, draft, prior] = await Promise.all([
+      readAccount(uid), readProgramme(uid), readDraft(uid, week), readEstimate(uid, week),
+    ]);
+    const today = todayInMalaysia();
+    if (job.uid !== uid || job.week !== week || !account || account.trainer || !programme?.diet ||
+        programme.diet.revision !== job.planRevision || !validDraft(draft) || draft.revision !== job.revision ||
+        draft.day !== job.day || !isWeekDay(week, today) || !isWeekDay(week, job.day) ||
+        job.day > today || job.day < programme.diet.start || prior) {
+      throw new Error("Invalid or outdated calorie review.");
+    }
+    if (!await allowEstimate(uid)) throw new MealEstimateError("Too many estimates. Try again in a few minutes.");
+    const estimate = await estimateCalories(await loadGroups(uid, week, draft), draft.note);
+    await saveEstimate(uid, week, job, draft, estimate);
+  }, error => error instanceof MealEstimateError ? error.message : "The photos couldn’t be estimated right now. Please try again.");
+});
+
+const finishMealReview = onDocumentWritten({
+  document: "calorieReviews/{uid}/completion/{week}",
+  maxInstances: 4,
+}, async event => {
+  const { uid, week } = event.params;
+  await runJob(event, finishQueue(uid, week), async job => {
+    const review = await readEstimate(uid, week);
+    if (job.uid !== uid || job.week !== week || !review?.estimate) throw new Error("Review unavailable.");
+    if (job.profile === null || review.finished) {
+      await finishReview(uid, week, job.requestId, {});
+      return;
+    }
+    const parsed = calorieProfile.safeParse(job.profile);
+    if (!parsed.success) throw new MealEstimateError("Check your age, height, weight, sex and activity level.");
+    const comparison = compareCalories(review.estimate, parsed.data);
+    if (comparison.maintenance < 800) throw new MealEstimateError("Please double-check your height, weight and age.");
+    await finishReview(uid, week, job.requestId, { comparison, profile: parsed.data, profileSavedAt: Date.now() });
+  }, error => error instanceof MealEstimateError ? error.message : "Couldn’t save your calorie review. Please try again.");
+});
+
+module.exports = { estimateMealPhotos, finishMealReview, removeCalorieReviews };
