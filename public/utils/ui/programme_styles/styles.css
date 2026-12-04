@@ -1483,7 +1483,9 @@ main { flex: 1; }
   gap: 12px;
   margin-block: 18px;
 }
-.calorie-review-card p { color: var(--muted); }
+.calorie-review-card > div:first-child p { color: var(--muted); }
+.calorie-estimate-progress, .calorie-estimate-error { flex-basis: 100%; }
+.calorie-estimate-progress progress { display: block; width: 100%; accent-color: #465338; }
 .calorie-dialog { width: min(535px, calc(100% - 28px)); }
 .calorie-dialog h2 { font-size: clamp(2rem, 6vw, 2.85rem); }
 .calorie-dialog h2:focus { outline: none; }
@@ -1511,7 +1513,6 @@ main { flex: 1; }
 .calorie-results small, .calorie-total span { display: block; color: var(--muted); }
 .calorie-total { padding: 12px; border-radius: 8px; background: #e8ecdf; }
 .calorie-total strong { display: block; font-size: 1.4rem; }
-.calorie-coach-photo { width: min(100%, 310px); max-height: 205px; object-fit: cover; object-position: center 32%; border-radius: 12px; }
 .calorie-profile { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
 .calorie-profile > :nth-last-child(-n + 2) { grid-column: 1 / -1; }
 .progress-sections { display: grid; gap: 14px; }

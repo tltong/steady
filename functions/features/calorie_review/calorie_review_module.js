@@ -88,14 +88,15 @@ const finishMealReview = onDocumentWritten({
   await runJob(event, finishQueue(uid, week), async job => {
     const review = await readEstimate(uid, week);
     if (job.uid !== uid || job.week !== week || !review?.estimate) throw new Error("Review unavailable.");
-    if (job.profile === null || review.finished) {
+    if (job.profile === null || review.comparison) {
       await finishReview(uid, week, job.requestId, {});
       return;
     }
-    const parsed = calorieProfile.safeParse(job.profile);
-    if (!parsed.success) throw new MealEstimateError("Check your age, height, weight, sex and activity level.");
-    const comparison = compareCalories(review.estimate, parsed.data);
-    if (comparison.maintenance < 800) throw new MealEstimateError("Please double-check your height, weight and age.");
+    const year = Number(review.day.slice(0, 4));
+    const parsed = calorieProfile(year).safeParse(job.profile);
+    if (!parsed.success) throw new MealEstimateError("Enter at least three valid details to compare your calories.");
+    const comparison = compareCalories(review.estimate, parsed.data, year);
+    if (!comparison) throw new MealEstimateError("Please double-check your height, weight and birth year.");
     await finishReview(uid, week, job.requestId, { comparison, profile: parsed.data, profileSavedAt: Date.now() });
   }, error => error instanceof MealEstimateError ? error.message : "Couldn’t save your calorie review. Please try again.");
 });

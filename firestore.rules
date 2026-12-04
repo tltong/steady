@@ -292,8 +292,14 @@ service cloud.firestore {
           get(/databases/$(db)/documents/calorieReviews/$(uid)/jobs/$(week)).data.state == 'failed');
     }
 
+    function removingOwnCalorieReview(uid, week) {
+      let review = /databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week);
+      return admin() && member(uid) && date(week) && exists(review) && !existsAfter(review);
+    }
+
     match /calorieReviews/{uid}/jobs/{week} {
       allow read: if own(uid);
+      allow delete: if removingOwnCalorieReview(uid, week);
       allow create, update: if member(uid) && canQueue() && baseJob(request.resource.data, uid) &&
         date(week) && request.resource.data.week == week && date(request.resource.data.day) &&
         tokenId(request.resource.data.revision) &&
@@ -303,8 +309,15 @@ service cloud.firestore {
     }
 
     match /calorieReviews/{uid}/completion/{week} {
+      function canCompareSavedReview() {
+        return resource != null && resource.data.state == 'complete' &&
+          resource.data.requestId != request.resource.data.requestId &&
+          request.resource.data.profile is map &&
+          get(/databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week)).data.get('comparison', null) == null;
+      }
       allow read: if own(uid);
-      allow create, update: if member(uid) && canQueue() && baseJob(request.resource.data, uid) &&
+      allow delete: if removingOwnCalorieReview(uid, week);
+      allow create, update: if member(uid) && (canQueue() || canCompareSavedReview()) && baseJob(request.resource.data, uid) &&
         date(week) && request.resource.data.week == week &&
         (request.resource.data.profile == null || request.resource.data.profile is map) &&
         request.resource.data.keys().hasOnly(['uid', 'week', 'profile', 'requestId', 'state']) &&
@@ -319,7 +332,16 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly(['actor', 'uid', 'requestId', 'state']);
     }
 
-    match /calorieReviews/{uid}/weeks/{week} { allow read: if own(uid); }
-    match /calorieReviews/{uid}/summaries/{week} { allow read: if canReadMember(uid); }
+    match /calorieReviews/{uid}/weeks/{week} {
+      allow read: if own(uid);
+      allow delete: if removingOwnCalorieReview(uid, week) &&
+        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/summaries/$(week)) &&
+        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/jobs/$(week)) &&
+        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/completion/$(week));
+    }
+    match /calorieReviews/{uid}/summaries/{week} {
+      allow read: if canReadMember(uid);
+      allow delete: if removingOwnCalorieReview(uid, week);
+    }
   }
 }

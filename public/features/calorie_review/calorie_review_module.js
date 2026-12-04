@@ -2,13 +2,28 @@ import { jobCanRestart } from "../../utils/firebase/crud.js";
 import { requireAccount } from "../account/account_module.js";
 import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
-  estimateDraft, finishEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob, readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js?v=calorie-retry-1";
+  deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob,
+  readReviews, readSummaries, saveDraft,
+} from "./infrastructure/review_repository.js?v=calorie-results-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export const readCalorieReviews = readSummaries;
+
+export async function observeCalorieReview(week, receive, onError) {
+  const account = await requireAccount();
+  if (account.trainer || !/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new Error("Couldn’t open your calorie review.");
+  return observeEstimate(account.id, week, receive, onError);
+}
+
+function savedComparisonProfile(reviews, weights) {
+  const latest = reviews.filter(row => row.profile).sort((a, b) => b.profileSavedAt - a.profileSavedAt)[0];
+  const measured = weights.findLast(row => row.period !== "start") ?? weights.find(row => row.period === "start");
+  const profile = { ...latest?.profile };
+  if (measured && (!latest || measured.updatedAt > latest.profileSavedAt)) profile.weight = measured.grams / 1000;
+  return profile;
+}
 
 export async function draftPhoto(id, week) {
   const account = await requireAccount();
@@ -55,12 +70,39 @@ async function saveReviewDraft(uid, form, week, days) {
 
 export async function calorieReview(calendar, body, editingDraft, { loadDiet, loadWeights }) {
   const account = await requireAccount();
+  const uid = account.id;
+  const week = calendar.monday;
+  if (!editingDraft && body?.action === "delete-review") {
+    if (!account.admin || account.trainer) {
+      throw Object.assign(new Error("Only an administrator can delete their calorie review."), { status: 403 });
+    }
+    if (body.week !== week || (body.estimateId !== null &&
+        (typeof body.estimateId !== "string" || !/^[a-f0-9-]{36}$/.test(body.estimateId)))) {
+      throw new Error("Choose this week’s calorie review.");
+    }
+    await deleteReview(uid, week, body.estimateId);
+    return { review: null };
+  }
+  if (!account.trainer && !editingDraft && body && body.action !== "estimate") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.week) || body.week > week) throw new Error("Choose a saved calorie review.");
+    const previous = await readReview(uid, body.week);
+    if (!previous?.estimate) throw new Error("Estimate your meals first.");
+    if (body.action === "report") return { review: previous };
+    if (body.action === "profile") {
+      const [reviews, weights] = await Promise.all([readReviews(uid), loadWeights()]);
+      return { profile: savedComparisonProfile(reviews, weights) };
+    }
+    if (body.action !== undefined) throw new Error("Choose a calorie review action.");
+    if (body.profile !== null && (!body.profile || typeof body.profile !== "object" || Array.isArray(body.profile))) {
+      throw new Error("Enter at least three details to compare your calories.");
+    }
+    if (!previous.comparison && (!previous.finished || body.profile !== null)) await finishEstimate(uid, body.week, body.profile);
+    return { review: await readReview(uid, body.week) };
+  }
   const diet = account.trainer || account.admin ? null : await loadDiet();
   if (account.trainer || (!account.admin && diet?.state !== "active")) {
     throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
   }
-  const uid = account.id;
-  const week = calendar.monday;
   const days = account.admin ? calendar.days.filter(day => day <= calendar.today)
     : diet.days.filter(day => day.editable).map(day => day.date);
   if (editingDraft) return saveReviewDraft(uid, body, week, days);
@@ -76,26 +118,16 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     await estimateDraft(uid, week, current.day, current.revision, account.admin ? null : diet.revision);
     return { review: await readReview(uid, week) };
   }
-  if (body) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.week) || body.week > week) throw new Error("Choose this week’s review.");
-    const previous = await readReview(uid, body.week);
-    if (!previous?.estimate) throw new Error("Estimate your meals first.");
-    if (!previous.finished) await finishEstimate(uid, body.week, body.profile);
-    return { review: await readReview(uid, body.week) };
-  }
   void pruneOldDrafts(uid, week).catch(() => undefined);
   const [draft, all, job, link, weights] = await Promise.all([
     readDraft(uid, week), readReviews(uid), readReviewJob(uid, week), readCoachLink(uid), loadWeights(),
   ]);
   const review = all.find(row => row.week === week) ?? null;
-  const latest = all.filter(row => row.profile).sort((a, b) => b.profileSavedAt - a.profileSavedAt)[0];
-  const measured = weights.findLast(row => row.period !== "start") ?? weights.find(row => row.period === "start");
-  const profile = { ...latest?.profile };
-  if (measured && (!latest || measured.updatedAt > latest.profileSavedAt)) profile.weight = measured.grams / 1000;
+  const profile = savedComparisonProfile(all, weights);
   return {
     days, available: true, profile, review, draft: review?.estimate ? null : draft ?? null,
     pending: !jobCanRestart(job) && ["queued", "running"].includes(job.state), team: link ? null : account.coachTeam,
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal } from "./components/calorie_review.js?v=calorie-retry-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal, maintenanceLabel } from "./components/calorie_review.js?v=calorie-results-1";

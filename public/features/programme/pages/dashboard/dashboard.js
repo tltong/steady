@@ -2,8 +2,8 @@ import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { readCoachLink } from "/features/coach_links/coach_links_module.js";
 import { requestSteady } from "/utils/steady_request.js";
 import { studentPane } from "../../components/member_tools.js?v=team-photos-1";
-import { progressPane } from "/utils/ui/progress/progress.js";
-import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=calorie-retry-1";
+import { progressPane } from "/utils/ui/progress/progress.js?v=calorie-results-1";
+import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=calorie-results-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=member-panes-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
@@ -22,8 +22,12 @@ const otherPanes = Object.fromEntries(["gourmet", "coaches", "weight", "progress
   [name, document.querySelector("#dashboard-" + name)]));
 const openCoaches = studentPane(otherPanes.coaches, "coaches", updateCoachTeam, updateCoachLink);
 const openWeight = studentPane(otherPanes.weight, "weight");
-const openProgress = progressPane(otherPanes.progress);
-const showCalorieReview = calorieReviewWizard(() => navigateDashboard(new URL("/dashboard?plan=progress", location.href)));
+const { show: showCalorieReview, openReport } = calorieReviewWizard({
+  isAdmin,
+  openProgress: () => navigateDashboard(new URL("/dashboard?plan=progress", location.href)),
+  openDiet: () => navigateDashboard(new URL("/dashboard", location.href)),
+});
+const openProgress = progressPane(otherPanes.progress, openReport);
 const openMessages = coachHistoryPane(otherPanes.messages);
 const messagesTab = tabs.find(tab => tab.dataset.dashboardPane === "messages");
 let coachLinked;

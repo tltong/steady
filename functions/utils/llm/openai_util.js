@@ -25,6 +25,8 @@ const mealEstimates = zod_1.z.object({
     })).min(1).max(4),
     calorieComment: zod_1.z.string().nullish().transform(text => shortenText(text?.trim() ?? "", 450)),
     nutritionComment: zod_1.z.string().nullish().transform(text => shortenText(text?.trim() ?? "", 450)),
+    nutritionRating: zod_1.z.enum(["good", "medium", "bad"]).nullish(),
+    nutritionSuggestion: zod_1.z.string().nullish().transform(text => shortenText(text?.trim() ?? "", 240)),
 });
 const mealSchema = {
     type: "object",
@@ -72,7 +74,10 @@ async function estimateCalories(apiKey, groups, legacyNote) {
                 "Write two separate comments about the foods uploaded for the day, each one or two short sentences and under 450 characters. " +
                 "The calorie comment should explain the main contributors to the calorie estimate and any important uncertainty from portions or preparation. " +
                 "The nutrition comment should describe the visible balance and variety, such as sources of protein, fibre-rich foods, vegetables or fruit, and mention if the evidence is limited. " +
-                "Keep both comments factual and neutral. Do not infer deficiencies or health conditions, prescribe changes, or recommend an intake target." },
+                "Rate the visible meal balance as good, medium or bad based on food variety and balance, independently of total calories. " +
+                "Use good for varied, balanced meals, medium for mixed or limited evidence, and bad only when the logged meals clearly show very limited balance. " +
+                "If there is a clear opportunity, give one practical way to add variety or balance in under 240 characters. Otherwise use an empty suggestion. " +
+                "Keep feedback factual and neutral. Do not judge the person, infer deficiencies or health conditions, or recommend an intake target." },
     ];
     if (legacyNote)
         content.push({ type: "input_text", text: "Note from an older daily draft: " + legacyNote });
@@ -91,11 +96,14 @@ async function estimateCalories(apiKey, groups, legacyNote) {
             model: "gpt-5-mini", store: false, reasoning: { effort: "minimal" }, max_output_tokens: 6000,
             input: [{ role: "user", content }],
             text: { format: { type: "json_schema", name: "meal_calories", strict: true, schema: {
-                        type: "object", additionalProperties: false, required: ["meals", "calorieComment", "nutritionComment"],
+                        type: "object", additionalProperties: false,
+                        required: ["meals", "calorieComment", "nutritionComment", "nutritionRating", "nutritionSuggestion"],
                         properties: {
                             meals: { type: "array", items: mealSchema, minItems: photographed.length, maxItems: photographed.length },
                             calorieComment: { type: "string" },
                             nutritionComment: { type: "string" },
+                            nutritionRating: { type: "string", enum: ["good", "medium", "bad"] },
+                            nutritionSuggestion: { type: "string" },
                         },
                     } } },
         }),
@@ -127,7 +135,7 @@ async function estimateCalories(apiKey, groups, legacyNote) {
             .map(issue => ({ field: issue.path.join("."), code: issue.code })));
         throw new MealEstimateError(invalidEstimate);
     }
-    const { meals, calorieComment, nutritionComment } = estimate.data;
+    const { meals, calorieComment, nutritionComment, nutritionRating, nutritionSuggestion } = estimate.data;
     const byMeal = new Map(meals.map(meal => [meal.meal, meal]));
     if (meals.length !== photographed.length || byMeal.size !== meals.length || photographed.some(group => !byMeal.has(group.meal)) ||
         meals.some(meal => meal.low > meal.calories || meal.calories > meal.high)) {
@@ -144,6 +152,8 @@ async function estimateCalories(apiKey, groups, legacyNote) {
         }),
         calorieComment,
         nutritionComment,
+        ...(nutritionRating ? { nutritionRating } : {}),
+        ...(nutritionSuggestion ? { nutritionSuggestion } : {}),
         calories: meals.reduce((sum, meal) => sum + meal.calories, 0),
         low: meals.reduce((sum, meal) => sum + meal.low, 0),
         high: meals.reduce((sum, meal) => sum + meal.high, 0),

@@ -1,8 +1,9 @@
-import { jobCanRestart, listDocuments, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js";
+import { jobCanRestart, listDocuments, observeDocument, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js?v=calorie-results-1";
 import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js";
 
 const root = uid => `calorieReviews/${uid}`;
 const reviewPath = (uid, week) => `${root(uid)}/weeks/${week}`;
+const summaryPath = (uid, week) => `${root(uid)}/summaries/${week}`;
 const jobPath = (uid, week) => `${root(uid)}/jobs/${week}`;
 const draftPath = (uid, week) => `${root(uid)}/drafts/${week}`;
 const profilePath = (uid, week) => `${root(uid)}/completion/${week}`;
@@ -14,6 +15,50 @@ export const readReview = (uid, week) => readDocument(reviewPath(uid, week));
 export const readDraft = (uid, week) => readDocument(draftPath(uid, week));
 export const readReviewJob = (uid, week) => readDocument(jobPath(uid, week));
 export const readDraftPhoto = (uid, week, id) => readFile(photoPath(uid, week, id));
+
+export function deleteReview(uid, week, estimateId) {
+  return transact(async tx => {
+    const path = reviewPath(uid, week);
+    const current = await tx.read(path);
+    if (!current) return;
+    if ((current.estimateId ?? null) !== estimateId) {
+      throw Object.assign(new Error("This report changed. Reopen it before deleting."), { status: 409 });
+    }
+    tx.delete(path);
+    tx.delete(summaryPath(uid, week));
+    tx.delete(jobPath(uid, week));
+    tx.delete(profilePath(uid, week));
+  });
+}
+
+export async function observeEstimate(uid, week, receive, onError) {
+  let version = 0;
+  let expiry;
+  const stop = await observeDocument(jobPath(uid, week), async job => {
+    const request = ++version;
+    clearTimeout(expiry);
+    try {
+      if (!job || job.state === "complete") {
+        const review = await readReview(uid, week);
+        if (request === version) receive({ review });
+        return;
+      }
+      const pending = !jobCanRestart(job) && ["queued", "running"].includes(job.state);
+      receive({ pending, error: job.error });
+      if (pending && job.state === "running") {
+        expiry = setTimeout(() => receive({ error: "The estimate stopped responding. Your meal photos are saved. Try again." }),
+          Math.max(0, job.startedAt + 6 * 60_000 - Date.now()));
+      }
+    } catch (error) {
+      if (request === version) onError(error);
+    }
+  }, onError);
+  return () => {
+    version += 1;
+    clearTimeout(expiry);
+    stop();
+  };
+}
 
 export function saveDraft(uid, draft, priorRevision, photos) {
   const uploads = photos.map(({ id, file }) => ({ path: photoPath(uid, draft.week, id), file }));
@@ -39,10 +84,10 @@ export function saveDraft(uid, draft, priorRevision, photos) {
   })();
 }
 
-async function startJob(path, data) {
+async function startJob(path, data, compareSavedReview = false) {
   const requestId = await transact(async tx => {
     const current = await tx.read(path);
-    if (!jobCanRestart(current)) return current.requestId;
+    if (!jobCanRestart(current) && !(compareSavedReview && current.state === "complete")) return current.requestId;
     tx.set(path, data);
     return data.requestId;
   });
@@ -55,7 +100,7 @@ export function estimateDraft(uid, week, day, revision, planRevision) {
 }
 
 export function finishEstimate(uid, week, profile) {
-  return startJob(profilePath(uid, week), { uid, week, profile, state: "queued", requestId: crypto.randomUUID() });
+  return startJob(profilePath(uid, week), { uid, week, profile, state: "queued", requestId: crypto.randomUUID() }, profile !== null);
 }
 
 export async function pruneOldDrafts(uid, week) {

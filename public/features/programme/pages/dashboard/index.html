@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css">
+  <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css?v=calorie-results-1">
   <link rel="stylesheet" href="/utils/ui/coach_team_choices/coach_team_choices.css">
-  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=member-panes-1">
-  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=member-panes-1"></script>
+  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=calorie-results-1">
+  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=calorie-results-1"></script>
 </head>
 <body data-coach-team="oppa">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -344,6 +344,11 @@
           <p>Save meal and snack photos as you go, then estimate one day’s calories.</p>
         </div>
         <button class="account-button" type="button" aria-haspopup="dialog">Open calorie review</button>
+        <div class="calorie-estimate-progress" tabindex="-1" hidden>
+          <p id="calorie-estimate-status" role="status">Estimating calories from your photos…</p>
+          <progress aria-labelledby="calorie-estimate-status"></progress>
+        </div>
+        <p class="account-error calorie-estimate-error" role="alert" hidden></p>
       </section>
       <p id="diet-loading" role="status">Loading your plan…</p>
       <form class="diet-panel diet-start" id="diet-start-form" tabindex="-1" hidden>
