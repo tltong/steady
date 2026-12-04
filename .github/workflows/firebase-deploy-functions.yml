@@ -1,4 +1,4 @@
-name: Verify the live Steady coach photo deletion
+name: Verify the live Steady coach dashboard tabs
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 130c3888697d8eef1e82dcb83de57461eac25cf2
+          ref: efead3d85a7c6a4339248e3dd42b0fec01ee69d8
           persist-credentials: false
       - name: Verify the coach route and JavaScript
         run: |
@@ -26,8 +26,14 @@ jobs:
             printf 'Live route matches the release: %s\n' "$route"
           }
 
+          check_file '/coach' public/features/coaches/pages/coach/index.html
+          check_file '/coach?tab=diet-plans' public/features/coaches/pages/coach/index.html
+          check_file '/coach?tab=exercise-plans' public/features/coaches/pages/coach/index.html
           check_file '/coach?tab=profile' public/features/coaches/pages/coach/index.html
-          check_file '/features/coaches/pages/coach/boot.js?v=coach-delete-1' public/features/coaches/pages/coach/boot.js
-          check_file '/features/coaches/components/coach_dashboard.js?v=coach-delete-1' public/features/coaches/components/coach_dashboard.js
-          check_file '/features/coach_media/coach_media_module.js?v=coach-delete-1' public/features/coach_media/coach_media_module.js
-          check_file '/features/coach_media/infrastructure/media_repository.js?v=coach-delete-1' public/features/coach_media/infrastructure/media_repository.js
+          check_file '/features/coaches/pages/coach/boot.js?v=coach-tabs-1' public/features/coaches/pages/coach/boot.js
+          check_file '/features/coaches/components/coach_dashboard.js?v=coach-tabs-1' public/features/coaches/components/coach_dashboard.js
+          check_file '/features/coaches/coaches_module.js?v=coach-tabs-1' public/features/coaches/coaches_module.js
+          check_file '/features/coach_links/coach_links_module.js?v=coach-tabs-1' public/features/coach_links/coach_links_module.js
+          check_file '/features/programme/programme_module.js?v=coach-tabs-1' public/features/programme/programme_module.js
+          check_file '/features/programme/infrastructure/programme_repository.js?v=coach-tabs-1' public/features/programme/infrastructure/programme_repository.js
+          check_file '/utils/ui/programme_styles/styles.css?v=coach-tabs-1' public/utils/ui/programme_styles/styles.css
