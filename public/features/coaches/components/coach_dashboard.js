@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-3";
+import { changeCoachMedia, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-4";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;
@@ -522,9 +522,8 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
       if (!picker.files[0]) return;
       const file = picker.files[0];
       runMedia("Uploading…", async () => {
-        const result = await api(mediaUrl(slot), { method: "POST", body: file });
-        setUrl(slot, result.url);
-        if (!result.url && profile.files) profile.files[slot] = { exists: true, url: null, failed: true };
+        const { url } = await changeCoachMedia(profile.id, slot, "POST", file);
+        setUrl(slot, url);
         profilePage(home, nameCard);
         message("Upload saved.");
       });

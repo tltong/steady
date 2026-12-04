@@ -96,7 +96,9 @@ export async function changeCoachMedia(uid, slot, method, file, generate = false
     throw new Error(pdf ? "Upload a PDF up to 10 MB." : "Upload a JPG, PNG, or WebP photo up to 5 MB.");
   }
   const path = await saveMedia(uid, slot, file);
-  return { id: slot.startsWith("workout-") ? slot.slice(8) : slot, url: await mediaUrl(path) };
+  const url = URL.createObjectURL(file);
+  objectUrls.set(path, Promise.resolve(url));
+  return { id: slot.startsWith("workout-") ? slot.slice(8) : slot, url };
 }
 
 export async function copyDefaultWorkoutPhoto(uid, id) {
