@@ -3,7 +3,7 @@ import { mainProfilePhotoSlot, trainerPhotoPrompt, trainerPoses } from "./domain
 import {
   generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia, readReferenceSettings,
   removeMedia, requestProfileThumbnail, requestSavedThumbnail, saveMedia, selectReference,
-} from "./infrastructure/media_repository.js?v=coach-files-7";
+} from "./infrastructure/media_repository.js?v=coach-delete-1";
 
 import { readProfileFiles } from "./application/profile_files.js?v=coach-files-7";
 

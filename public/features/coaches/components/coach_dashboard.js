@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=coach-plans-1";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-plans-1";
+import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-delete-1";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;
@@ -478,18 +478,13 @@ function coachNameCard(profile) {
 function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   const profile = home.profile;
   let mediaBusy = false;
-  const mediaUrl = slot => `/api/trainer-media/${profile.id}/${slot}`;
   const setUrl = (slot, url) => {
     const saved = Boolean(url);
     if (profile.files) profile.files[slot] = { exists: saved, url };
     if (slot === "cv") profile.cv = url;
     else if (slot === "reference") profile.reference = url;
     else if (slot === "profile-1") profile.photos[0] = url;
-    else {
-      const pose = profile.poses[slot];
-      if (!url && pose.url) pose.generationUsed = true;
-      pose.url = url;
-    }
+    else profile.poses[slot].url = url;
   };
 
   async function runMedia(label, task) {
@@ -513,12 +508,54 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
     return image;
   }
 
+  function deleteControl(slot, title, buttonLabel) {
+    const dialog = el("dialog", undefined, "account-dialog");
+    const heading = el("h2", `${buttonLabel}?`);
+    heading.id = `delete-coach-file-${slot}`;
+    dialog.setAttribute("aria-labelledby", heading.id);
+    const failure = el("p", undefined, "diet-error");
+    failure.setAttribute("role", "alert");
+    failure.hidden = true;
+    const cancel = btn("Cancel", () => dialog.close());
+    cancel.autofocus = true;
+    const confirm = btn("Delete", () => runMedia("", async () => {
+      failure.hidden = true;
+      confirm.textContent = "Deleting…";
+      try {
+        await changeCoachMedia(profile.id, slot, "DELETE");
+      } catch (error) {
+        failure.textContent = error instanceof TypeError ? "Couldn’t connect. Please try again." : error.message;
+        failure.hidden = false;
+        return;
+      } finally {
+        confirm.textContent = "Delete";
+      }
+      dialog.close();
+      setUrl(slot, null);
+      profilePage(home, nameCard);
+      document.getElementById(`coach-file-${slot}`)?.focus();
+      message(slot === "cv" ? "CV deleted." : "Photo deleted.");
+    }), "button");
+    const actions = el("div", undefined, "diet-reset-actions");
+    actions.append(cancel, confirm);
+    dialog.append(heading, el("p", `Permanently delete the file saved for “${title}”?`), failure, actions);
+    dialog.addEventListener("cancel", event => { if (mediaBusy) event.preventDefault(); });
+    const button = btn(buttonLabel, () => {
+      failure.hidden = true;
+      dialog.showModal();
+    });
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-label", `${buttonLabel} · ${title}`);
+    return [button, dialog];
+  }
+
   function uploadControl(slot, title, url, extra, showingFile = true) {
     const card = el("article", undefined, "trainer-photo-card");
     card.append(el("h3", title));
     if (url && slot !== "cv") card.append(photoPreview(title, url));
     else if (url) card.append(link("Download CV", url));
     const picker = field("", { type: "file", accept: slot === "cv" ? "application/pdf,.pdf" : "image/jpeg,image/png,image/webp" });
+    picker.id = `coach-file-${slot}`;
     picker.setAttribute("aria-label", "Upload " + title.toLowerCase());
     picker.addEventListener("change", () => {
       if (!picker.files[0]) return;
@@ -544,14 +581,9 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
         ? "File is saved, but the preview could not load."
         : "Couldn’t check whether a file is saved."), "trainer-hint"));
     }
-    if (showingFile && (url || profile.files?.[slot]?.exists)) {
-      const remove = btn("Remove", () => runMedia("Removing…", async () => {
-        await api(mediaUrl(slot), { method: "DELETE" });
-        setUrl(slot, null);
-        profilePage(home, nameCard);
-        message("File removed.");
-      }));
-      controls.append(remove);
+    if (url || profile.files?.[slot]?.exists) {
+      const buttonLabel = slot === "cv" ? "Delete CV" : showingFile ? "Delete photo" : "Delete separate photo";
+      controls.append(...deleteControl(slot, title, buttonLabel));
     }
     if (extra) controls.append(extra);
     card.append(picker, controls);

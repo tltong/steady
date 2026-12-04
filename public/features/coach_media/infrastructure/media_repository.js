@@ -43,13 +43,17 @@ export function selectReference(uid, slot) {
 
 export async function removeMedia(uid, slot) {
   const record = recordPath(uid, slot);
-  const prior = await transact(async tx => {
-    const old = await tx.read(record);
-    if (!old) return null;
-    tx.delete(record);
-    return old.path;
+  const file = await readMedia(uid, slot);
+  if (!file) return;
+  await deleteFile(file.path).catch(error => {
+    if (error.code !== "storage/object-not-found") throw error;
   });
-  if (prior) await deleteFile(prior).catch(() => undefined);
+  await transact(async tx => {
+    const current = await tx.read(record);
+    if (!current) return;
+    if (current.path !== file.path) throw new Error("This file changed in another tab. Reload the profile and try again.");
+    tx.delete(record);
+  });
 }
 
 export async function generateMedia(uid, slot) {
