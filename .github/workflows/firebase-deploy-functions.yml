@@ -1,4 +1,4 @@
-name: Verify the live Steady coach dashboard
+name: Verify the live Steady coach photo upload files
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d0427926605fe544362ec37d6ba8c454a127a1f5
+          ref: c2a5f5d26ac3ab657e07abd99853590f2ae87a12
           persist-credentials: false
       - name: Verify the coach route and JavaScript
         run: |
@@ -27,8 +27,18 @@ jobs:
           }
 
           check_file /coach public/features/coaches/pages/coach/index.html
-          check_file /features/coaches/pages/coach/boot.js public/features/coaches/pages/coach/boot.js
-          check_file /features/coaches/components/coach_dashboard.js public/features/coaches/components/coach_dashboard.js
+          check_file '/features/coaches/pages/coach/boot.js?v=coach-files-4' public/features/coaches/pages/coach/boot.js
+          check_file '/features/coaches/components/coach_dashboard.js?v=coach-files-4' public/features/coaches/components/coach_dashboard.js
           node --input-type=module --check < "$check_dir/asset"
-          check_file /features/coaches/coaches_module.js public/features/coaches/coaches_module.js
+          check_file '/features/coach_media/coach_media_module.js?v=coach-files-4' public/features/coach_media/coach_media_module.js
           node --input-type=module --check < "$check_dir/asset"
+      - name: Check the Storage upload preflight from the production origin
+        run: |
+          headers=$(mktemp)
+          curl --fail --silent --show-error --max-time 20 --output /dev/null --dump-header "$headers" \
+            --request OPTIONS --header 'Origin: https://steady-da7ef.web.app' \
+            --header 'Access-Control-Request-Method: POST' \
+            --header 'Access-Control-Request-Headers: authorization,content-type,x-firebase-storage-version,x-goog-upload-protocol' \
+            'https://firebasestorage.googleapis.com/v0/b/steady-da7ef.firebasestorage.app/o'
+          awk 'tolower($1) ~ /^access-control-allow-(origin|headers|methods):$/ {print}' "$headers"
+          grep -Eiq '^access-control-allow-origin: (\*|https://steady-da7ef\.web\.app)[[:space:]]*$' "$headers"
