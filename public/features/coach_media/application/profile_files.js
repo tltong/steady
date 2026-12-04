@@ -21,7 +21,7 @@ export async function readProfileFiles(slots, { read, download, generations, mak
       }
       if (!record?.path) return [slot, { exists: false, url: null }];
       try {
-        const data = await withDeadline(() => download(record.path), downloadMs);
+        const data = await withDeadline(() => download(record.path, slot, record), downloadMs);
         const url = makeUrl(data);
         return [slot, { exists: true, url }];
       } catch (error) {

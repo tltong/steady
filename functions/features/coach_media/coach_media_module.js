@@ -4,7 +4,8 @@ const { readFile } = require("../../utils/firebase/crud.js");
 const { runJob } = require("../../utils/firebase/job.js");
 const { generateCoachPhoto, openAiKey } = require("../../utils/llm/llm_utils.js");
 const { trainerPhotoPrompt, trainerPoses } = require("./domain/poses.js");
-const { generation, allowGeneration, reference, readPose, saveGeneratedPhoto, removeCoachMedia } = require("./infrastructure/media_repository.js");
+const { generation, allowGeneration, reference, readPose, saveGeneratedPhoto, prepareSavedThumbnail, removeCoachMedia } =
+  require("./infrastructure/media_repository.js");
 
 const idPattern = /^[a-f0-9-]{36}$/;
 const generateCoachPose = onDocumentWritten({
@@ -16,6 +17,14 @@ const generateCoachPose = onDocumentWritten({
 }, async event => {
   const { uid, slot } = event.params;
   if (!Object.hasOwn(trainerPoses, slot)) return;
+  const job = event.data?.after.data();
+  if (job?.state === "complete" && job.uid === uid && job.slot === slot && idPattern.test(job.requestId) &&
+      idPattern.test(job.thumbnailRequestId) && job.thumbnailRequestId !== event.data.before.data()?.thumbnailRequestId) {
+    await prepareSavedThumbnail(uid, slot, job).catch(error => {
+      console.warn("Couldn’t prepare the saved coach photo thumbnail", error.name);
+    });
+    return;
+  }
   await runJob(event, generation(uid, slot), async job => {
     if (job.uid !== uid || job.slot !== slot || !idPattern.test(job.requestId)) throw new Error("Invalid pose request.");
     const [account, uploaded, saved] = await Promise.all([readAccount(uid), reference(uid), readPose(uid, slot)]);

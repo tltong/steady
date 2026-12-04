@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { changeCoachMedia, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-5";
+import { changeCoachMedia, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-6";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;

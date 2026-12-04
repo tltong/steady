@@ -52,3 +52,21 @@ export async function generateMedia(uid, slot) {
   });
   return waitForDocument(path, data => data?.requestId === requestId && ["complete", "failed"].includes(data?.state));
 }
+
+export async function requestSavedThumbnail(uid, slot, expectedPath) {
+  const filePath = recordPath(uid, slot);
+  const jobPath = generationPath(uid, slot);
+  const file = await transact(async tx => {
+    const [current, job] = await Promise.all([tx.read(filePath), tx.read(jobPath)]);
+    if (current?.path !== expectedPath || job?.state !== "complete" ||
+        expectedPath !== `coaches/${uid}/${slot}/${job.requestId}`) return null;
+    const now = Date.now();
+    if (!current.thumbnail && (job.thumbnailRequestedAt ?? 0) <= now - 60_000) {
+      tx.set(jobPath, { thumbnailRequestId: crypto.randomUUID(), thumbnailRequestedAt: now }, true);
+    }
+    return current;
+  });
+  if (!file || file.thumbnail) return file?.thumbnail;
+  const updated = await waitForDocument(filePath, data => data && (data.path !== expectedPath || data.thumbnail), 9_000);
+  return updated.path === expectedPath ? updated.thumbnail : null;
+}

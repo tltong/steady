@@ -224,12 +224,25 @@ service cloud.firestore {
     }
 
     match /coachMedia/{uid}/generations/{slot} {
+      function poseSlot() {
+        return slot in ['ready', 'building', 'on-track', 'ahead', 'behind', 'regroup', 'celebrate'];
+      }
+      function requestsSavedThumbnail() {
+        let file = get(/databases/$(db)/documents/coachMedia/$(uid)/files/$(slot)).data;
+        let data = request.resource.data;
+        return resource.data.state == 'complete' && resource.data.uid == uid && resource.data.slot == slot &&
+          file.path == 'coaches/' + uid + '/' + slot + '/' + resource.data.requestId && !('thumbnail' in file) &&
+          data.diff(resource.data).affectedKeys().hasOnly(['thumbnailRequestId', 'thumbnailRequestedAt']) &&
+          tokenId(data.thumbnailRequestId) && data.thumbnailRequestId != resource.data.get('thumbnailRequestId', null) &&
+          recent(data.thumbnailRequestedAt, 1) && resource.data.get('thumbnailRequestedAt', 0) <= request.time.toMillis() - 60000;
+      }
       allow read: if own(uid) || admin();
       allow create, update: if own(uid) && coach() && canQueue() && baseJob(request.resource.data, uid) &&
-        slot in ['ready', 'building', 'on-track', 'ahead', 'behind', 'regroup', 'celebrate'] &&
+        poseSlot() &&
         request.resource.data.slot == slot && request.resource.data.keys().hasOnly(['uid', 'slot', 'requestId', 'state']) &&
         exists(/databases/$(db)/documents/coachMedia/$(uid)/files/reference) &&
         !exists(/databases/$(db)/documents/coachMedia/$(uid)/files/$(slot));
+      allow update: if own(uid) && coach() && poseSlot() && requestsSavedThumbnail();
     }
 
     match /coachMessages/{uid}/messages/{id} {

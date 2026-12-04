@@ -1,21 +1,32 @@
 import { requireAccount } from "../account/account_module.js";
 import { mainProfilePhotoSlot, trainerPhotoPrompt, trainerPoses } from "./domain/poses.js";
-import { generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia, removeMedia, saveMedia } from "./infrastructure/media_repository.js?v=coach-files-5";
+import {
+  generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia,
+  removeMedia, requestSavedThumbnail, saveMedia,
+} from "./infrastructure/media_repository.js?v=coach-files-6";
 
-import { readProfileFiles } from "./application/profile_files.js?v=coach-files-3";
+import { readProfileFiles } from "./application/profile_files.js?v=coach-files-6";
 
 const workoutSlot = /^workout-[A-Za-z0-9-]{1,80}$/;
 const allowedImage = new Set(["image/jpeg", "image/png", "image/webp"]);
 const coachSlots = new Set([mainProfilePhotoSlot, "cv", "reference", ...Object.keys(trainerPoses)]);
 const objectUrls = new Map();
 
-async function mediaUrl(path, download = getMediaBlob) {
+function thumbnailBlob(thumbnail) {
+  return typeof thumbnail?.toUint8Array === "function"
+    ? new Blob([thumbnail.toUint8Array()], { type: "image/webp" }) : null;
+}
+
+async function mediaUrl(record, download = getMediaBlob) {
+  const path = record?.path;
   if (!path) return null;
   if (objectUrls.has(path)) return objectUrls.get(path);
-  const pending = download(path).then(blob => URL.createObjectURL(blob)).catch(() => {
-    objectUrls.delete(path);
-    return null;
-  });
+  const pending = Promise.resolve().then(() => thumbnailBlob(record.thumbnail) ?? download(path))
+    .then(blob => URL.createObjectURL(blob))
+    .catch(() => {
+      objectUrls.delete(path);
+      return null;
+    });
   objectUrls.set(path, pending);
   return pending;
 }
@@ -27,12 +38,12 @@ export async function coachMedia(uid, owner = false, preview = false) {
     ),
     owner ? readGenerations(uid) : [],
   ]);
-  const paths = new Map(files.filter(Boolean).map(record => [record.slot, record.path]));
+  const records = new Map(files.filter(Boolean).map(record => [record.slot, record]));
   const [photo, cv, reference, entries] = await Promise.all([
-    mediaUrl(paths.get(mainProfilePhotoSlot)), mediaUrl(paths.get("cv")),
-    owner ? mediaUrl(paths.get("reference")) : null,
+    mediaUrl(records.get(mainProfilePhotoSlot)), mediaUrl(records.get("cv")),
+    owner ? mediaUrl(records.get("reference")) : null,
     Promise.all(Object.entries(trainerPoses).map(async ([slot, pose]) => [slot, {
-      name: pose.name, url: await mediaUrl(paths.get(slot)),
+      name: pose.name, url: await mediaUrl(records.get(slot)),
       ...(owner ? { generationUsed: generations.some(job => job.slot === slot && job.state === "complete"),
         prompt: trainerPhotoPrompt(slot) } : {}),
     }])),
@@ -43,11 +54,23 @@ export async function coachMedia(uid, owner = false, preview = false) {
 // Keep this owner view independent of member/preview projections. Firestore and
 // Storage still authorize every read; no bearer download links are created.
 export async function loadCoachProfileMedia(uid) {
+  const generationJobs = readGenerations(uid).catch(() => null);
   const { files, jobs } = await readProfileFiles([...coachSlots], {
     read: slot => readMedia(uid, slot),
-    download: getProfileMediaBlob,
+    download: async (path, slot, record) => {
+      const thumbnail = thumbnailBlob(record.thumbnail);
+      if (thumbnail) return thumbnail;
+      if (Object.hasOwn(trainerPoses, slot)) {
+        const job = (await generationJobs)?.find(item => item.slot === slot && item.state === "complete");
+        if (job && path === `coaches/${uid}/${slot}/${job.requestId}`) {
+          const savedThumbnail = await requestSavedThumbnail(uid, slot, path).catch(() => null);
+          if (savedThumbnail) return thumbnailBlob(savedThumbnail);
+        }
+      }
+      return getProfileMediaBlob(path);
+    },
     makeUrl: blob => URL.createObjectURL(blob),
-    generations: () => readGenerations(uid),
+    generations: () => generationJobs,
   });
   const poses = Object.fromEntries(Object.entries(trainerPoses).map(([slot, pose]) => [slot, {
     name: pose.name,
@@ -67,7 +90,7 @@ export async function loadCoachProfileMedia(uid) {
 
 export function openCoachMedia(uid, slot) {
   const download = coachSlots.has(slot) ? getProfileMediaBlob : getMediaBlob;
-  return readMedia(uid, slot).then(record => mediaUrl(record?.path, download));
+  return readMedia(uid, slot).then(record => mediaUrl(record, download));
 }
 
 export async function changeCoachMedia(uid, slot, method, file, generate = false) {
