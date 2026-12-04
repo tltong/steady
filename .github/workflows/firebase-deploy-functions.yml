@@ -1,4 +1,4 @@
-name: Verify the live Steady coach generation files
+name: Verify the live Steady coach preview files
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fb5a34dbb0184ff141a99e2bf08a5d4bf7eca09b
+          ref: 5d12905ee940e133b16a3519c8addc34c39a390d
           persist-credentials: false
       - name: Verify the coach route and JavaScript
         run: |
@@ -27,20 +27,11 @@ jobs:
           }
 
           check_file /coach public/features/coaches/pages/coach/index.html
-          check_file '/features/coaches/pages/coach/boot.js?v=coach-files-5' public/features/coaches/pages/coach/boot.js
-          check_file '/features/coaches/components/coach_dashboard.js?v=coach-files-5' public/features/coaches/components/coach_dashboard.js
+          check_file '/features/coaches/pages/coach/boot.js?v=coach-files-6' public/features/coaches/pages/coach/boot.js
+          check_file '/features/coaches/components/coach_dashboard.js?v=coach-files-6' public/features/coaches/components/coach_dashboard.js
           node --input-type=module --check < "$check_dir/asset"
-          check_file '/features/coach_media/coach_media_module.js?v=coach-files-5' public/features/coach_media/coach_media_module.js
+          check_file '/features/coach_media/coach_media_module.js?v=coach-files-6' public/features/coach_media/coach_media_module.js
           node --input-type=module --check < "$check_dir/asset"
-          check_file '/features/coach_media/infrastructure/media_repository.js?v=coach-files-5' public/features/coach_media/infrastructure/media_repository.js
+          check_file '/features/coach_media/infrastructure/media_repository.js?v=coach-files-6' public/features/coach_media/infrastructure/media_repository.js
           node --input-type=module --check < "$check_dir/asset"
-      - name: Inspect browser download preflight responses
-        run: |
-          firebase="https://firebasestorage.googleapis.com/v0/b/steady-da7ef.firebasestorage.app/o/coaches%2Fpreflight-check%2Fready%2F00000000-0000-0000-0000-000000000000"
-          for endpoint in "$firebase" "$firebase?alt=media"; do
-            curl --silent --show-error --max-time 20 --output /dev/null --dump-header - \
-              --request OPTIONS --header 'Origin: https://steady-da7ef.web.app' \
-              --header 'Access-Control-Request-Method: GET' \
-              --header 'Access-Control-Request-Headers: authorization,x-firebase-storage-version' \
-              "$endpoint" | awk 'tolower($1) ~ /^(http\/|access-control-allow-)/ {print}'
-          done
+          check_file '/features/coach_media/application/profile_files.js?v=coach-files-6' public/features/coach_media/application/profile_files.js
