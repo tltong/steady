@@ -108,7 +108,7 @@ export async function changeCoachReference(uid, slot) {
 }
 
 export function openCoachMedia(uid, slot) {
-  const download = coachSlots.has(slot) ? getProfileMediaBlob : getMediaBlob;
+  const download = coachSlots.has(slot) || workoutSlot.test(slot) ? getProfileMediaBlob : getMediaBlob;
   return readMedia(uid, slot).then(record => mediaUrl(record, download));
 }
 
@@ -146,7 +146,11 @@ export async function changeCoachMedia(uid, slot, method, file, generate = false
 export async function copyDefaultWorkoutPhoto(uid, id) {
   const record = await readMedia("oppa", `workout-${id}`);
   if (!record) return null;
-  const original = await getMediaBlob(record.path);
+  const original = await getProfileMediaBlob(record.path).catch(error => {
+    if (error.code === "storage/object-not-found") return null;
+    throw error;
+  });
+  if (!original) return null;
   const file = new File([original], "workout", { type: original.type });
   return (await changeCoachMedia(uid, "workout", "POST", file)).id;
 }

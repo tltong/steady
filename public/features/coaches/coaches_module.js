@@ -1,4 +1,4 @@
-import { coachMedia, copyDefaultWorkoutPhoto, ownsWorkoutPhotos } from "../coach_media/coach_media_module.js";
+import { changeCoachMedia, coachMedia, copyDefaultWorkoutPhoto, ownsWorkoutPhotos } from "../coach_media/coach_media_module.js?v=coach-plans-1";
 import { readAccountProfile, requireAccount } from "../account/account_module.js";
 import {
   coachDetails, disconnectCoach, inviteAction, linkedMembers, prepareCoach, readCoachLink, saveCoachName,
@@ -12,21 +12,48 @@ import { listPlans, readSavedPlan, updateSavedPlan } from "./infrastructure/coac
 const tracks = ["diet", "exercise"];
 const isTrack = track => tracks.includes(track);
 
-async function defaultCoachPlan(track, week, copyTo) {
+async function defaultCoachPlan(track, week, includePhotos = false) {
   const { levels } = await defaultLevels(track, week);
   if (track === "diet") return levels.map(rules => ({
     id: crypto.randomUUID(), threshold: 80, rules: rules.map(({ text }) => ({ code: crypto.randomUUID(), text })),
   }));
-  return Promise.all(levels.map(async level => ({
+  return levels.map(level => ({
     id: crypto.randomUUID(), steps: level.steps, stepDays: requiredStepDays(level),
     walkMinutes: 0, walkTarget: 80,
-    workouts: await Promise.all(exerciseWorkoutsForEditor(level).map(async ({ photos, ...workout }) => {
-      const copied = copyTo && photos?.length
-        ? (await Promise.all(photos.map(id => copyDefaultWorkoutPhoto(copyTo, id)))).filter(Boolean) : [];
-      return { ...workout, id: crypto.randomUUID(), ...(copied.length ? { photos: copied } : {}) };
+    workouts: exerciseWorkoutsForEditor(level).map(({ photos, ...workout }) => ({
+      ...workout, id: crypto.randomUUID(), ...(includePhotos && photos?.length ? { photos } : {}),
     })),
-  })));
+  }));
+}
 
+async function adoptDefaultPlan(uid, track) {
+  const { firstMonday } = planCalendar(new Date());
+  const levels = await defaultCoachPlan(track, firstMonday, true);
+  if (track === "diet" && !levels[0]?.rules.length) {
+    throw new Error("An admin needs to set up the default diet plan before you can adopt it.");
+  }
+  const id = crypto.randomUUID();
+  const plan = { id, name: `Default ${track} plan`, levels, revision: crypto.randomUUID() };
+  const copies = new Map();
+  try {
+    if (track === "exercise") {
+      const workouts = levels.flatMap(level => level.workouts);
+      for (const photo of new Set(workouts.flatMap(workout => workout.photos ?? []))) {
+        const copy = await copyDefaultWorkoutPhoto(uid, photo);
+        if (copy) copies.set(photo, copy);
+      }
+      for (const workout of workouts) {
+        const photos = (workout.photos ?? []).flatMap(photo => copies.get(photo) ?? []);
+        if (photos.length) workout.photos = photos;
+        else delete workout.photos;
+      }
+    }
+    await updateSavedPlan(uid, track, id, null, plan);
+    return plan;
+  } catch (error) {
+    await Promise.allSettled([...copies.values()].map(copy => changeCoachMedia(uid, `workout-${copy}`, "DELETE")));
+    throw error;
+  }
 }
 
 async function memberHome(account) {
@@ -114,14 +141,7 @@ async function studentPage(account, uid, params) {
 async function libraryAction(account, change) {
   const { track, action } = change;
   if (!isTrack(track)) throw new Error("Choose a type of plan.");
-  if (action === "adopt-default-plan") {
-    const { firstMonday } = planCalendar(new Date());
-    const levels = await defaultCoachPlan(track, firstMonday, account.id);
-    const id = crypto.randomUUID();
-    const plan = { id, name: `Default ${track} plan`, levels, revision: crypto.randomUUID() };
-    await updateSavedPlan(account.id, track, id, null, plan);
-    return plan;
-  }
+  if (action === "adopt-default-plan") return adoptDefaultPlan(account.id, track);
   if (action === "delete-library-plan") {
     if (!validId(change.plan)) throw new Error("Choose a saved plan.");
     await updateSavedPlan(account.id, track, change.plan, change.revision, null);

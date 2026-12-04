@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
-import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
+import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=coach-plans-1";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-7";
+import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-plans-1";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;
@@ -143,10 +143,10 @@ function removePlanControl(track, plan, onRemove) {
   return box;
 }
 
-function savedPlanList(track, plans) {
+function savedPlanList(track, plans, adopt) {
   const card = panel(`Saved ${track} plans`);
   const list = el("ul", undefined, "trainer-student-list");
-  const empty = el("p", `Create a ${track} plan to apply to your students.`);
+  const empty = el("p", `Adopt the default ${track} plan or create your own.`);
   empty.hidden = Boolean(plans.length);
   const create = link(`New ${track} plan`, editorUrl(track, "new"), "button");
   for (const plan of plans) {
@@ -163,7 +163,9 @@ function savedPlanList(track, plans) {
     }));
     list.append(item);
   }
-  card.append(list, empty, create);
+  const actions = el("div", undefined, "trainer-row-actions");
+  actions.append(adopt, create);
+  card.append(actions, empty, list);
   return card;
 }
 
@@ -251,24 +253,33 @@ async function coachPlansPage(home, track) {
   const assignedStudent = page.searchParams.get("assignedStudent");
   if (assignedStudent) return assignedPlanSheet(home, track, assignedStudent);
   const selected = page.searchParams.get("plan") ?? page.searchParams.get("template");
-  if (!selected) {
-    content.replaceChildren(savedPlanList(track, home.savedPlans[track]));
-    if (page.searchParams.has("deleted")) message("Plan removed.");
-    return;
-  }
   const trainerId = home.profile.id;
-  if (selected !== "new") {
+  if (selected && selected !== "new") {
     showSavedLibraryPlan(track, await readLibraryPlan(track, selected), trainerId,
       page.searchParams.get("fromStudent"), false, page.searchParams.has("edit"));
     return;
   }
-  const name = field("", { required: true, maxLength: 80 });
   function showSaved(plan, text) {
     history.replaceState(null, "", editorUrl(track, plan.id));
     showSavedLibraryPlan(track, plan, trainerId, null, true);
     message(text);
   }
   let writing = false;
+  const adopt = btn("Adopt default plan", () => run("Saving the default plan…", async () => {
+    writing = true;
+    try {
+      const plan = await post("/api/trainer", { action: "adopt-default-plan", track });
+      showSaved(plan, "Default plan saved.");
+    } finally {
+      writing = false;
+    }
+  }, adopt), "button");
+  if (!selected) {
+    content.replaceChildren(savedPlanList(track, home.savedPlans[track], adopt));
+    if (page.searchParams.has("deleted")) message("Plan removed.");
+    return;
+  }
+  const name = field("", { required: true, maxLength: 80 });
   const { form, use } = planEditor(track, [freshLevel(track)], {
     trainerId, completeWorkout: track === "exercise",
     save: async levels => {
@@ -298,15 +309,6 @@ async function coachPlansPage(home, track) {
     message(track === "exercise" ? "Default plan loaded. Add any missing workout links, instructions, and photos before saving."
       : "Default plan loaded. You can edit the rules and weekly targets before saving.");
   }));
-  const adopt = btn("Adopt default plan", () => run("Saving the default plan…", async () => {
-    writing = true;
-    try {
-      const plan = await post("/api/trainer", { action: "adopt-default-plan", track });
-      showSaved(plan, "Default plan saved.");
-    } finally {
-      writing = false;
-    }
-  }, adopt), "button");
   const actions = el("div", undefined, "trainer-row-actions");
   actions.append(adopt);
   content.replaceChildren(link(`Back to ${track} plans`, planListUrl(track)), el("h2", `New ${track} plan`),
