@@ -5,15 +5,26 @@ exports.estimateCalories = estimateCalories;
 const node_buffer_1 = require("node:buffer");
 const zod_1 = require("zod");
 exports.mealNames = ["breakfast", "lunch", "dinner", "snacks"];
-const calories = zod_1.z.number().int().min(0).max(15000);
+const maxMealCalories = 15000;
+const calories = zod_1.z.preprocess(value => typeof value === "string" && /^\d{1,5}$/.test(value.trim())
+    ? Number(value) : value, zod_1.z.number().int().min(0).max(maxMealCalories));
+const calorieSchema = { type: "integer", minimum: 0, maximum: maxMealCalories };
+function shortenText(text, limit) {
+    if (text.length <= limit)
+        return text;
+    const lead = text.slice(0, limit - 1);
+    const lastSpace = lead.lastIndexOf(" ");
+    return (lastSpace > 0 ? lead.slice(0, lastSpace) : lead).trimEnd() + "…";
+}
 const mealEstimates = zod_1.z.object({
     meals: zod_1.z.array(zod_1.z.object({
-        meal: zod_1.z.enum(exports.mealNames),
-        description: zod_1.z.string().trim().min(1).max(240),
+        meal: zod_1.z.preprocess(value => typeof value === "string" ? value.trim().toLowerCase() : value,
+            zod_1.z.enum(exports.mealNames)),
+        description: zod_1.z.string().trim().min(1).transform(text => shortenText(text, 240)),
         calories, low: calories, high: calories,
     })).min(1).max(4),
-    calorieComment: zod_1.z.string().trim().min(1).max(450),
-    nutritionComment: zod_1.z.string().trim().min(1).max(450),
+    calorieComment: zod_1.z.string().nullish().transform(text => shortenText(text?.trim() ?? "", 450)),
+    nutritionComment: zod_1.z.string().nullish().transform(text => shortenText(text?.trim() ?? "", 450)),
 });
 const mealSchema = {
     type: "object",
@@ -22,9 +33,9 @@ const mealSchema = {
     properties: {
         meal: { type: "string", enum: exports.mealNames },
         description: { type: "string" },
-        calories: { type: "integer" },
-        low: { type: "integer" },
-        high: { type: "integer" },
+        calories: calorieSchema,
+        low: calorieSchema,
+        high: calorieSchema,
     },
 };
 class MealEstimateError extends Error {
@@ -49,6 +60,7 @@ async function calorieRequestError(response) {
 }
 
 async function estimateCalories(apiKey, groups, legacyNote) {
+    const photographed = groups.filter(group => group.photos.length);
     const content = [
         { type: "input_text", text: "Estimate the user’s calories in kcal for the foods and drinks consumed on one day. " +
                 "Return one entry for each photographed group and only those groups. Treat photos of the same dish from different angles as one serving. " +
@@ -64,9 +76,7 @@ async function estimateCalories(apiKey, groups, legacyNote) {
     ];
     if (legacyNote)
         content.push({ type: "input_text", text: "Note from an older daily draft: " + legacyNote });
-    for (const { meal, photos, note } of groups) {
-        if (!photos.length)
-            continue;
+    for (const { meal, photos, note } of photographed) {
         content.push({ type: "input_text", text: "Photos for " + meal + (note ? "\nNote for " + meal + ": " + note : "") });
         for (const photo of photos) {
             const base64 = node_buffer_1.Buffer.from(await photo.arrayBuffer()).toString("base64");
@@ -83,7 +93,7 @@ async function estimateCalories(apiKey, groups, legacyNote) {
             text: { format: { type: "json_schema", name: "meal_calories", strict: true, schema: {
                         type: "object", additionalProperties: false, required: ["meals", "calorieComment", "nutritionComment"],
                         properties: {
-                            meals: { type: "array", items: mealSchema },
+                            meals: { type: "array", items: mealSchema, minItems: photographed.length, maxItems: photographed.length },
                             calorieComment: { type: "string" },
                             nutritionComment: { type: "string" },
                         },
@@ -102,16 +112,23 @@ async function estimateCalories(apiKey, groups, legacyNote) {
         console.warn("OpenAI calorie estimate did not finish", { tokenLimit: body.incomplete_details?.reason === "max_output_tokens" });
         throw new MealEstimateError("The service didn’t finish the estimate. Your meal photos are saved. Try again.");
     }
-    let estimate;
+    const invalidEstimate = "The service returned an incomplete estimate. Your meal photos are saved. Try again.";
+    let parsed;
     try {
-        estimate = mealEstimates.parse(JSON.parse(output));
+        const json = output.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
+        parsed = JSON.parse(json);
     } catch {
-        console.warn("OpenAI calorie estimate did not match the response format");
-        throw new MealEstimateError("The service returned an incomplete estimate. Your meal photos are saved. Try again.");
+        console.warn("OpenAI calorie estimate response was not JSON");
+        throw new MealEstimateError(invalidEstimate);
     }
-    const { meals, calorieComment, nutritionComment } = estimate;
+    const estimate = mealEstimates.safeParse(parsed);
+    if (!estimate.success) {
+        console.warn("OpenAI calorie estimate response failed validation", estimate.error.issues.slice(0, 8)
+            .map(issue => ({ field: issue.path.join("."), code: issue.code })));
+        throw new MealEstimateError(invalidEstimate);
+    }
+    const { meals, calorieComment, nutritionComment } = estimate.data;
     const byMeal = new Map(meals.map(meal => [meal.meal, meal]));
-    const photographed = groups.filter(group => group.photos.length);
     if (meals.length !== photographed.length || byMeal.size !== meals.length || photographed.some(group => !byMeal.has(group.meal)) ||
         meals.some(meal => meal.low > meal.calories || meal.calories > meal.high)) {
         console.warn("OpenAI calorie estimate did not match the photographed meals");
