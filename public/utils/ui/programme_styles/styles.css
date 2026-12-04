@@ -1256,6 +1256,13 @@ main { flex: 1; }
 .trainer-workout-editor legend { font: 700 .9rem/1.2 var(--sans); }
 .trainer-workout-editor > button { justify-self: start; }
 
+.trainer-profile-loading:not([hidden]) {
+  display: block;
+  width: min(100%, 360px);
+  height: 1rem;
+  accent-color: var(--accent);
+}
+
 .trainer-profile-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));

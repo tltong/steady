@@ -790,22 +790,31 @@ async function studentDetail(home, student, tab) {
   content.append(summary, details);
 }
 
+function profileLoadingBar() {
+  const bar = el("progress", undefined, "trainer-profile-loading");
+  bar.setAttribute("aria-label", "Loading coach profile");
+  return bar;
+}
+
 function showCoachProfile(home, nameCard = coachNameCard(home.profile)) {
   const files = panel("Profile photos and CV");
   const notice = el("p", "Loading photos and CV…", "trainer-hint");
   notice.setAttribute("role", "status");
+  const bar = profileLoadingBar();
   const retry = btn("Retry loading files", loadFiles);
   retry.hidden = true;
-  files.append(notice, retry);
+  files.append(notice, bar, retry);
   content.replaceChildren(nameCard, inviteCard(home), files);
 
   async function loadFiles() {
     retry.hidden = true;
+    bar.hidden = false;
     notice.textContent = "Loading photos and CV…";
     try {
       const media = await loadCoachProfileMedia(home.profile.id);
       profilePage({ ...home, profile: { ...home.profile, ...media } }, nameCard);
     } catch {
+      bar.hidden = true;
       notice.textContent = "Couldn’t load your profile files. Your display name and invite code are still available.";
       retry.hidden = false;
     }
@@ -817,7 +826,9 @@ function showCoachProfile(home, nameCard = coachNameCard(home.profile)) {
 async function trainerPage() {
   const route = page.searchParams.get("tab");
   const student = page.searchParams.get("student");
-  const home = await api("/api/trainer?view=overview");
+  const bar = route === "profile" && !student ? profileLoadingBar() : null;
+  if (bar) content.append(bar);
+  const home = await api("/api/trainer?view=overview").finally(() => bar?.remove());
   if (student) return studentDetail(home, student, route);
   const tab = ({ template: "diet-plans", "exercise-templates": "exercise-plans" })[route] ?? route;
   navigation([
