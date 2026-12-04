@@ -1,4 +1,4 @@
-name: Verify the live Steady member dashboard
+name: Verify the live Steady calorie review
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
           ref: ${{ inputs.commit_sha }}
           persist-credentials: false
 
-      - name: Compare live member dashboard files to the released commit
+      - name: Compare live calorie review files to the released commit
         env:
           EXPECTED_SHA: ${{ inputs.commit_sha }}
         run: |
@@ -35,7 +35,9 @@ jobs:
           }
 
           check_file '/dashboard' public/features/programme/pages/dashboard/index.html
-          check_file '/dashboard?plan=exercise' public/features/programme/pages/dashboard/index.html
-          check_file '/features/programme/pages/dashboard/boot.js?v=member-panes-1' public/features/programme/pages/dashboard/boot.js
-          check_file '/features/programme/pages/dashboard/dashboard.js?v=member-panes-1' public/features/programme/pages/dashboard/dashboard.js
-          check_file '/features/programme/programme_module.js?v=member-panes-1' public/features/programme/programme_module.js
+          check_file '/dashboard?plan=progress' public/features/programme/pages/dashboard/index.html
+          check_file '/features/programme/pages/dashboard/boot.js?v=calorie-results-1' public/features/programme/pages/dashboard/boot.js
+          check_file '/features/programme/pages/dashboard/dashboard.js?v=calorie-results-1' public/features/programme/pages/dashboard/dashboard.js
+          check_file '/features/calorie_review/calorie_review_module.js?v=calorie-results-1' public/features/calorie_review/calorie_review_module.js
+          check_file '/features/calorie_review/components/calorie_review.js?v=calorie-results-1' public/features/calorie_review/components/calorie_review.js
+          check_file '/features/calorie_review/infrastructure/review_repository.js?v=calorie-results-1' public/features/calorie_review/infrastructure/review_repository.js
