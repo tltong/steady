@@ -2,7 +2,7 @@ import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { requestSteady } from "/utils/steady_request.js";
 import { studentPane } from "../../components/member_tools.js?v=team-photos-1";
 import { progressPane } from "/utils/ui/progress/progress.js";
-import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=admin-calorie-1";
+import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=calorie-retry-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { noonaCoaches } from "/features/programme/programme_module.js";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";

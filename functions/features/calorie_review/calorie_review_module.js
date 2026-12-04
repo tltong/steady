@@ -26,7 +26,10 @@ function isWeekDay(week, day) {
 
 async function eligibleForEstimate(uid, job) {
   if (job.planRevision === null) {
-    const user = await getUser(uid);
+    const user = await getUser(uid).catch(error => {
+      console.warn("Calorie estimate admin lookup failed", { permissionDenied: error.code === "auth/insufficient-permission" });
+      throw new MealEstimateError("The estimate service couldn’t check your admin access. Your meal photos are saved.");
+    });
     return user?.customClaims?.steadyAdmin === true && !user.disabled;
   }
   const diet = (await readProgramme(uid))?.diet;
@@ -37,8 +40,14 @@ async function loadGroups(uid, week, draft) {
   return Promise.all(meals.map(async meal => {
     const { ids, note } = draft.meals[meal];
     const photos = await Promise.all(ids.map(async id => {
-      const { bytes, type } = await readPhoto(uid, week, id);
-      if (!firstBytesMatch(bytes, type)) throw new Error("Invalid meal photo.");
+      const { bytes, type } = await readPhoto(uid, week, id).catch(error => {
+        if (Number(error.code) === 404) throw new MealEstimateError(`A saved ${meal} photo is missing. Remove it and upload a replacement.`);
+        console.warn("Calorie estimate storage read failed", { permissionDenied: Number(error.code) === 403 });
+        throw new MealEstimateError(`The service couldn’t load a saved ${meal} photo. Try again.`);
+      });
+      if (!firstBytesMatch(bytes, type)) {
+        throw new MealEstimateError(`A saved ${meal} photo couldn’t be read. Remove it and upload a replacement.`);
+      }
       return new File([bytes], meal, { type });
     }));
     return { meal, note, photos };
@@ -62,7 +71,8 @@ const estimateMealPhotos = onDocumentWritten({
         !validDraft(draft) || draft.revision !== job.revision ||
         draft.day !== job.day || !isWeekDay(week, today) || !isWeekDay(week, job.day) ||
         job.day > today || prior) {
-      throw new Error("Invalid or outdated calorie review.");
+      console.warn("Calorie estimate eligibility failed", { standalone: job.planRevision === null, eligible: Boolean(eligible) });
+      throw new MealEstimateError("This review is no longer current. Reopen the weekly review and check the date and meals.");
     }
     if (!await allowEstimate(uid)) throw new MealEstimateError("Too many estimates. Try again in a few minutes.");
     const estimate = await estimateCalories(await loadGroups(uid, week, draft), draft.note);

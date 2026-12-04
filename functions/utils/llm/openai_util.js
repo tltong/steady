@@ -30,6 +30,24 @@ const mealSchema = {
 class MealEstimateError extends Error {
 }
 exports.MealEstimateError = MealEstimateError;
+async function calorieRequestError(response) {
+    const body = await response.json().catch(() => null);
+    const code = body?.error?.code;
+    const quota = code === "insufficient_quota" || code === "billing_hard_limit_reached";
+    const access = [401, 403, 404].includes(response.status);
+    console.warn("OpenAI calorie estimate request failed", {
+        status: response.status,
+        reason: quota ? "quota" : access ? "model-access" : response.status === 429 ? "rate-limit" : "request",
+    });
+    if (quota)
+        return new MealEstimateError("The calorie estimate service has reached its API quota. Your meal photos are saved.");
+    if (access)
+        return new MealEstimateError("The calorie estimate service can’t access its model. Your meal photos are saved.");
+    if (response.status === 429)
+        return new MealEstimateError("The calorie estimate service is busy. Try again in a minute.");
+    return new MealEstimateError("The calorie estimate service couldn’t process the request. Your meal photos are saved. Try again.");
+}
+
 async function estimateCalories(apiKey, groups, legacyNote) {
     const content = [
         { type: "input_text", text: "Estimate the user’s calories in kcal for the foods and drinks consumed on one day. " +
@@ -60,7 +78,7 @@ async function estimateCalories(apiKey, groups, legacyNote) {
         headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
         signal: AbortSignal.timeout(65000),
         body: JSON.stringify({
-            model: "gpt-5-mini", store: false, reasoning: { effort: "minimal" }, max_output_tokens: 2400,
+            model: "gpt-5-mini", store: false, reasoning: { effort: "minimal" }, max_output_tokens: 6000,
             input: [{ role: "user", content }],
             text: { format: { type: "json_schema", name: "meal_calories", strict: true, schema: {
                         type: "object", additionalProperties: false, required: ["meals", "calorieComment", "nutritionComment"],
@@ -71,22 +89,33 @@ async function estimateCalories(apiKey, groups, legacyNote) {
                         },
                     } } },
         }),
+    }).catch(error => {
+        console.warn("OpenAI calorie estimate connection failed", { timedOut: error.name === "TimeoutError" });
+        throw new MealEstimateError("The calorie estimate service didn’t respond. Your meal photos are saved. Try again.");
     });
-    if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error("Calorie estimation returned HTTP " + response.status);
-    }
+    if (!response.ok)
+        throw await calorieRequestError(response);
     const body = await response.json();
     const output = body.output?.filter(item => item.type === "message").flatMap(item => item.content ?? [])
         .find(item => item.type === "output_text")?.text;
-    if (body.status !== "completed" || !output)
-        throw new Error("Incomplete calorie estimate");
-    const { meals, calorieComment, nutritionComment } = mealEstimates.parse(JSON.parse(output));
+    if (body.status !== "completed" || !output) {
+        console.warn("OpenAI calorie estimate did not finish", { tokenLimit: body.incomplete_details?.reason === "max_output_tokens" });
+        throw new MealEstimateError("The service didn’t finish the estimate. Your meal photos are saved. Try again.");
+    }
+    let estimate;
+    try {
+        estimate = mealEstimates.parse(JSON.parse(output));
+    } catch {
+        console.warn("OpenAI calorie estimate did not match the response format");
+        throw new MealEstimateError("The service returned an incomplete estimate. Your meal photos are saved. Try again.");
+    }
+    const { meals, calorieComment, nutritionComment } = estimate;
     const byMeal = new Map(meals.map(meal => [meal.meal, meal]));
     const photographed = groups.filter(group => group.photos.length);
     if (meals.length !== photographed.length || byMeal.size !== meals.length || photographed.some(group => !byMeal.has(group.meal)) ||
         meals.some(meal => meal.low > meal.calories || meal.calories > meal.high)) {
-        throw new Error("Invalid calorie estimate");
+        console.warn("OpenAI calorie estimate did not match the photographed meals");
+        throw new MealEstimateError("The estimate didn’t cover each photographed meal. Your meal photos are saved. Try again.");
     }
     if (meals.some(meal => /^unclear\b/i.test(meal.description))) {
         throw new MealEstimateError("Some photos were hard to estimate. Try clearer photos or add portion details in your notes.");

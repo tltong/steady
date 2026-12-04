@@ -7,7 +7,7 @@ try {
     document.body.dataset.admin = String(account.admin);
     document.body.dataset.coachLinked = String(Boolean(await readCoachLink(account.id)));
     document.querySelector("#edit-greeting-name").dataset.greetingName = account.greetingName;
-    await import("./dashboard.js?v=admin-calorie-1");
+    await import("./dashboard.js?v=calorie-retry-1");
   }
 } catch {
   const error = document.querySelector("#dashboard-error");

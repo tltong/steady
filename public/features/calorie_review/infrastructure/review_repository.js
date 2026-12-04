@@ -40,11 +40,13 @@ export function saveDraft(uid, draft, priorRevision, photos) {
 }
 
 async function startJob(path, data) {
-  await transact(async tx => {
+  const requestId = await transact(async tx => {
     const current = await tx.read(path);
-    if (jobCanRestart(current)) tx.set(path, data);
+    if (!jobCanRestart(current)) return current.requestId;
+    tx.set(path, data);
+    return data.requestId;
   });
-  const result = await waitForDocument(path, job => ["complete", "failed"].includes(job?.state));
+  const result = await waitForDocument(path, job => job?.requestId === requestId && ["complete", "failed"].includes(job.state));
   if (result.state === "failed") throw new Error(result.error);
 }
 

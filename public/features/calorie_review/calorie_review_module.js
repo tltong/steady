@@ -3,7 +3,7 @@ import { requireAccount } from "../account/account_module.js";
 import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
   estimateDraft, finishEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob, readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js";
+} from "./infrastructure/review_repository.js?v=calorie-retry-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -98,4 +98,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal } from "./components/calorie_review.js?v=admin-calorie-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal } from "./components/calorie_review.js?v=calorie-retry-1";
