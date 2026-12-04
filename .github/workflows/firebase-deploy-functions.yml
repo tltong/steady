@@ -1,4 +1,4 @@
-name: Verify the live Steady coach profile loading bar
+name: Verify the live Steady coach photo deletion
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e2f2796b030c90fd45f1ecc1d537fc9cf67d687f
+          ref: 130c3888697d8eef1e82dcb83de57461eac25cf2
           persist-credentials: false
       - name: Verify the coach route and JavaScript
         run: |
@@ -27,6 +27,7 @@ jobs:
           }
 
           check_file '/coach?tab=profile' public/features/coaches/pages/coach/index.html
-          check_file '/features/coaches/pages/coach/boot.js?v=coach-profile-loading-1' public/features/coaches/pages/coach/boot.js
-          check_file '/features/coaches/components/coach_dashboard.js?v=coach-profile-loading-1' public/features/coaches/components/coach_dashboard.js
-          check_file '/utils/ui/programme_styles/styles.css?v=coach-profile-loading-1' public/utils/ui/programme_styles/styles.css
+          check_file '/features/coaches/pages/coach/boot.js?v=coach-delete-1' public/features/coaches/pages/coach/boot.js
+          check_file '/features/coaches/components/coach_dashboard.js?v=coach-delete-1' public/features/coaches/components/coach_dashboard.js
+          check_file '/features/coach_media/coach_media_module.js?v=coach-delete-1' public/features/coach_media/coach_media_module.js
+          check_file '/features/coach_media/infrastructure/media_repository.js?v=coach-delete-1' public/features/coach_media/infrastructure/media_repository.js
