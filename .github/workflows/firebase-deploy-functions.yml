@@ -1,4 +1,4 @@
-name: Verify the live Steady coach plan files
+name: Verify the live Steady coach profile loading bar
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ce819a167718eeaa89a2fbde3ad33ef3054ef5b3
+          ref: e2f2796b030c90fd45f1ecc1d537fc9cf67d687f
           persist-credentials: false
       - name: Verify the coach route and JavaScript
         run: |
@@ -26,10 +26,7 @@ jobs:
             printf 'Live route matches the release: %s\n' "$route"
           }
 
-          check_file '/coach' public/features/coaches/pages/coach/index.html
-          check_file '/features/coaches/pages/coach/boot.js?v=coach-plans-1' public/features/coaches/pages/coach/boot.js
-          check_file '/features/coaches/components/coach_dashboard.js?v=coach-plans-1' public/features/coaches/components/coach_dashboard.js
-          check_file '/utils/ui/action_gateway/action_gateway.js?v=coach-plans-1' public/utils/ui/action_gateway/action_gateway.js
-          check_file '/utils/steady_request.js?v=coach-plans-1' public/utils/steady_request.js
-          check_file '/features/coaches/coaches_module.js?v=coach-plans-1' public/features/coaches/coaches_module.js
-          check_file '/features/coach_media/coach_media_module.js?v=coach-plans-1' public/features/coach_media/coach_media_module.js
+          check_file '/coach?tab=profile' public/features/coaches/pages/coach/index.html
+          check_file '/features/coaches/pages/coach/boot.js?v=coach-profile-loading-1' public/features/coaches/pages/coach/boot.js
+          check_file '/features/coaches/components/coach_dashboard.js?v=coach-profile-loading-1' public/features/coaches/components/coach_dashboard.js
+          check_file '/utils/ui/programme_styles/styles.css?v=coach-profile-loading-1' public/utils/ui/programme_styles/styles.css
