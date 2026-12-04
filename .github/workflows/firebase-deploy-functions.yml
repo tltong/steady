@@ -1,35 +1,23 @@
-name: Verify the live Steady admin calorie review
+name: Diagnose production calorie estimate failures
 
 on:
   workflow_dispatch:
 
 jobs:
-  verify:
+  diagnose:
     if: github.ref == 'refs/heads/codex/steady-firebase-release-check'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
         with:
-          ref: 0add8170776507af6f074d6d329d1d6d9ec5ea89
-          persist-credentials: false
-      - name: Verify the Diet dashboard and calorie review JavaScript
+          project_id: steady-da7ef
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STEADY_DA7EF }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read error types for the calorie estimate function
         run: |
-          site=https://steady-da7ef.web.app
-          check_dir=$(mktemp -d)
-          check_file() {
-            local route=$1
-            local expected=$2
-            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route" -o "$check_dir/asset"
-            cmp "$check_dir/asset" "$expected"
-            printf 'Live route matches the release: %s\n' "$route"
-          }
-
-          check_file '/dashboard?plan=diet' public/features/programme/pages/dashboard/index.html
-          check_file '/features/programme/pages/dashboard/boot.js?v=admin-calorie-1' public/features/programme/pages/dashboard/boot.js
-          check_file '/features/programme/pages/dashboard/dashboard.js?v=admin-calorie-1' public/features/programme/pages/dashboard/dashboard.js
-          check_file '/features/programme/programme_module.js?v=admin-calorie-1' public/features/programme/programme_module.js
-          check_file '/features/calorie_review/calorie_review_module.js?v=admin-calorie-1' public/features/calorie_review/calorie_review_module.js
-          check_file '/features/calorie_review/components/calorie_review.js?v=admin-calorie-1' public/features/calorie_review/components/calorie_review.js
-          check_file '/utils/steady_request.js?v=admin-calorie-1' public/utils/steady_request.js
+          gcloud logging read \
+            'resource.type="cloud_run_revision" AND resource.labels.service_name="estimatemealphotos" AND "Steady background job failed"' \
+            --project=steady-da7ef --freshness=2h --limit=20 --format=json |
+            jq '[.[] | {time: .timestamp, type: ((.textPayload // .jsonPayload.message // "") | scan("Steady background job failed [A-Za-z0-9]+"))}]'
