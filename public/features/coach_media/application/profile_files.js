@@ -1,0 +1,34 @@
+function withDeadline(operation, timeout) {
+  let timer;
+  return Promise.race([
+    Promise.resolve().then(operation),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("File request timed out.")), timeout);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+export async function readProfileFiles(slots, { read, download, generations, makeUrl = value => value }, timeout = {}) {
+  const readMs = timeout.read ?? 5000;
+  const downloadMs = timeout.download ?? 8000;
+  const [files, jobs] = await Promise.all([
+    Promise.all(slots.map(async slot => {
+      let record;
+      try {
+        record = await withDeadline(() => read(slot), readMs);
+      } catch {
+        return [slot, { exists: null, url: null, failed: true }];
+      }
+      if (!record?.path) return [slot, { exists: false, url: null }];
+      try {
+        const data = await withDeadline(() => download(record.path), downloadMs);
+        const url = makeUrl(data);
+        return [slot, { exists: true, url }];
+      } catch {
+        return [slot, { exists: true, url: null, failed: true }];
+      }
+    })),
+    withDeadline(generations, readMs).catch(() => null),
+  ]);
+  return { files: Object.fromEntries(files), jobs };
+}

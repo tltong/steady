@@ -2,6 +2,8 @@ import { requireAccount } from "../account/account_module.js";
 import { mainProfilePhotoSlot, trainerPhotoPrompt, trainerPoses } from "./domain/poses.js";
 import { generateMedia, getMediaBlob, listMedia, readGenerations, readMedia, removeMedia, saveMedia } from "./infrastructure/media_repository.js";
 
+import { readProfileFiles } from "./application/profile_files.js";
+
 const workoutSlot = /^workout-[A-Za-z0-9-]{1,80}$/;
 const allowedImage = new Set(["image/jpeg", "image/png", "image/webp"]);
 const coachSlots = new Set([mainProfilePhotoSlot, "cv", "reference", ...Object.keys(trainerPoses)]);
@@ -36,6 +38,31 @@ export async function coachMedia(uid, owner = false, preview = false) {
     }])),
   ]);
   return { photos: [photo], cv, poses: Object.fromEntries(entries), reference };
+}
+
+// Keep this owner view independent of member/preview projections. Firestore and
+// Storage still authorize every read; no bearer download links are created.
+export async function loadCoachProfileMedia(uid) {
+  const { files, jobs } = await readProfileFiles([...coachSlots], {
+    read: slot => readMedia(uid, slot),
+    download: getMediaBlob,
+    makeUrl: blob => URL.createObjectURL(blob),
+    generations: () => readGenerations(uid),
+  });
+  const poses = Object.fromEntries(Object.entries(trainerPoses).map(([slot, pose]) => [slot, {
+    name: pose.name,
+    url: files[slot].url,
+    generationUsed: jobs === null || jobs.some(job => job.slot === slot && job.state === "complete"),
+    prompt: trainerPhotoPrompt(slot),
+  }]));
+  return {
+    photos: [files[mainProfilePhotoSlot].url],
+    cv: files.cv.url,
+    reference: files.reference.url,
+    poses,
+    files,
+    generationStatusUnavailable: jobs === null,
+  };
 }
 
 export function openCoachMedia(uid, slot) {

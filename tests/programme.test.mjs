@@ -39,3 +39,23 @@ test("all 50 coach rotation photos are present and referenced once", async () =>
   assert.equal(new Set(expected).size, expected.length);
   assert.deepEqual((await readdir(folder)).sort(), expected.sort());
 });
+
+test("coach profile isolates a failed download and a stalled file record", async () => {
+  const { readProfileFiles } = await import("../public/features/coach_media/application/profile_files.js");
+  const pending = () => new Promise(() => {});
+  const { files, jobs } = await readProfileFiles(["photo", "cv", "reference", "pose", "ready"], {
+    read: slot => slot === "pose" ? pending() : slot === "ready" ? undefined : { path: slot },
+    download: path => {
+      if (path === "cv") throw new Error("Permission denied");
+      if (path === "reference") return pending();
+      return "blob:photo";
+    },
+    generations: pending,
+  }, { read: 25, download: 25 });
+  assert.deepEqual(files.photo, { exists: true, url: "blob:photo" });
+  assert.deepEqual(files.cv, { exists: true, url: null, failed: true });
+  assert.deepEqual(files.reference, { exists: true, url: null, failed: true });
+  assert.deepEqual(files.pose, { exists: null, url: null, failed: true });
+  assert.deepEqual(files.ready, { exists: false, url: null });
+  assert.equal(jobs, null);
+});

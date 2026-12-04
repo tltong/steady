@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
+import { loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-2";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;
@@ -478,6 +478,8 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   let mediaBusy = false;
   const mediaUrl = slot => `/api/trainer-media/${profile.id}/${slot}`;
   const setUrl = (slot, url) => {
+    const saved = Boolean(url);
+    if (profile.files) profile.files[slot] = { exists: saved, url };
     if (slot === "cv") profile.cv = url;
     else if (slot === "reference") profile.reference = url;
     else if (slot === "profile-1") profile.photos[0] = url;
@@ -522,12 +524,18 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
       runMedia("Uploading…", async () => {
         const result = await api(mediaUrl(slot), { method: "POST", body: file });
         setUrl(slot, result.url);
+        if (!result.url && profile.files) profile.files[slot] = { exists: true, url: null, failed: true };
         profilePage(home, nameCard);
         message("Upload saved.");
       });
     });
     const controls = el("div", undefined, "trainer-row-actions");
-    if (url) {
+    if (profile.files?.[slot]?.failed) {
+      card.append(el("p", profile.files[slot].exists
+        ? "File is saved, but the preview could not load."
+        : "Couldn’t check whether a file is saved.", "trainer-hint"));
+    }
+    if (url || profile.files?.[slot]?.exists) {
       const remove = btn("Remove", () => runMedia("Removing…", async () => {
         await api(mediaUrl(slot), { method: "DELETE" });
         setUrl(slot, null);
@@ -550,7 +558,10 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   const progress = panel("Progress photos");
   progress.append(el("p", "You can generate each pose once using a reference photo. For a replacement, copy the prompt in that pose’s card, generate the photo yourself, then upload it here."));
   const poses = Object.entries(profile.poses);
-  const missing = poses.filter(([, pose]) => !pose.url);
+  const canGenerate = (slot, pose) => !pose.url && !pose.generationUsed &&
+    (!profile.files || profile.files[slot]?.exists === false);
+  const missing = poses.filter(([slot, pose]) => canGenerate(slot, pose));
+  const referenceAvailable = Boolean(profile.reference || profile.files?.reference?.exists);
   const ready = el("p", undefined, "trainer-hint");
   const indicators = new Map();
 
@@ -589,16 +600,16 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
 
   const grid = el("div", undefined, "trainer-profile-grid");
   const generation = uploadControl("reference", "Reference photo for generation", profile.reference);
-  if (home.generationAvailable && missing.length === poses.length && poses.every(([, pose]) => !pose.generationUsed)) {
+  if (home.generationAvailable && missing.length === poses.length) {
     const generateAll = btn("Generate photo set", () => generatePhotos(poses), "button");
-    generateAll.disabled = !profile.reference;
+    generateAll.disabled = !referenceAvailable;
     generation.append(generateAll);
   }
   if (!home.generationAvailable) {
     generation.append(el("p", "Automatic generation is unavailable. You can upload each progress photo below.", "trainer-hint"));
   }
   for (const [slot, pose] of poses) {
-    const generate = home.generationAvailable && profile.reference && !pose.url && !pose.generationUsed
+    const generate = home.generationAvailable && referenceAvailable && canGenerate(slot, pose)
       ? btn("Generate", () => generatePhotos([[slot, pose]]))
       : null;
     const card = uploadControl(slot, pose.name, pose.url, generate);
@@ -622,7 +633,14 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
     grid.append(card);
   }
   progress.append(generation, ready, grid);
-  content.replaceChildren(nameCard, inviteCard(home), profileCard, progress);
+  const notices = [];
+  if (Object.values(profile.files ?? {}).some(file => file.failed) || profile.generationStatusUnavailable) {
+    const retry = panel("Some profile files couldn’t load");
+    const retryButton = btn("Retry loading files", () => showCoachProfile(home, nameCard));
+    retry.append(el("p", "You can still manage the files shown below.", "trainer-hint"), retryButton);
+    notices.push(retry);
+  }
+  content.replaceChildren(nameCard, inviteCard(home), ...notices, profileCard, progress);
   if (focusSlot) indicators.get(focusSlot).element.focus({ preventScroll: true });
 }
 
@@ -739,8 +757,7 @@ async function studentDetail(home, student, tab) {
   content.append(summary, details);
 }
 
-function showCoachProfile(home) {
-  const nameCard = coachNameCard(home.profile);
+function showCoachProfile(home, nameCard = coachNameCard(home.profile)) {
   const files = panel("Profile photos and CV");
   const notice = el("p", "Loading photos and CV…", "trainer-hint");
   notice.setAttribute("role", "status");
@@ -752,20 +769,12 @@ function showCoachProfile(home) {
   async function loadFiles() {
     retry.hidden = true;
     notice.textContent = "Loading photos and CV…";
-    let timer;
     try {
-      const data = await Promise.race([
-        api("/api/trainer"),
-        new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Profile files timed out.")), 12000);
-        }),
-      ]);
-      profilePage({ ...home, profile: { ...data.profile, ...home.profile } }, nameCard);
+      const media = await loadCoachProfileMedia(home.profile.id);
+      profilePage({ ...home, profile: { ...home.profile, ...media } }, nameCard);
     } catch {
       notice.textContent = "Couldn’t load your profile files. Your display name and invite code are still available.";
       retry.hidden = false;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
