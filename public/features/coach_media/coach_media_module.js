@@ -1,6 +1,6 @@
 import { requireAccount } from "../account/account_module.js";
 import { mainProfilePhotoSlot, trainerPhotoPrompt, trainerPoses } from "./domain/poses.js";
-import { generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia, removeMedia, saveMedia } from "./infrastructure/media_repository.js?v=coach-files-3";
+import { generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia, removeMedia, saveMedia } from "./infrastructure/media_repository.js?v=coach-files-5";
 
 import { readProfileFiles } from "./application/profile_files.js?v=coach-files-3";
 
@@ -9,10 +9,10 @@ const allowedImage = new Set(["image/jpeg", "image/png", "image/webp"]);
 const coachSlots = new Set([mainProfilePhotoSlot, "cv", "reference", ...Object.keys(trainerPoses)]);
 const objectUrls = new Map();
 
-async function mediaUrl(path) {
+async function mediaUrl(path, download = getMediaBlob) {
   if (!path) return null;
   if (objectUrls.has(path)) return objectUrls.get(path);
-  const pending = getMediaBlob(path).then(blob => URL.createObjectURL(blob)).catch(() => {
+  const pending = download(path).then(blob => URL.createObjectURL(blob)).catch(() => {
     objectUrls.delete(path);
     return null;
   });
@@ -66,7 +66,8 @@ export async function loadCoachProfileMedia(uid) {
 }
 
 export function openCoachMedia(uid, slot) {
-  return readMedia(uid, slot).then(record => mediaUrl(record?.path));
+  const download = coachSlots.has(slot) ? getProfileMediaBlob : getMediaBlob;
+  return readMedia(uid, slot).then(record => mediaUrl(record?.path, download));
 }
 
 export async function changeCoachMedia(uid, slot, method, file, generate = false) {

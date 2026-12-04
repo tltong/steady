@@ -108,7 +108,7 @@ async function generateCoachPhoto(apiKey, reference, prompt) {
   const form = new FormData();
   const extension = reference.type === "image/png" ? "png" : reference.type === "image/webp" ? "webp" : "jpg";
   form.set("image[]", new Blob([reference.bytes], { type: reference.type }), "reference." + extension);
-  form.set("model", "gpt-image-1.5");
+  form.set("model", "gpt-image-2.6-flare");
   form.set("prompt", prompt);
   form.set("size", "1536x1024");
   form.set("quality", "medium");

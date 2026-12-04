@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { changeCoachMedia, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-4";
+import { changeCoachMedia, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-5";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;
@@ -586,12 +586,13 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
         const indicator = indicators.get(slot);
         indicator.show("creating");
         try {
-          const generated = await api(mediaUrl(slot) + "?generate=1", { method: "POST" });
+          const generated = await changeCoachMedia(profile.id, slot, "POST", undefined, true);
           setUrl(slot, generated.url);
+          if (!generated.url && profile.files) profile.files[slot] = { exists: true, url: null, failed: true };
           pose.generationUsed = true;
           generationStates.set(slot, ["ready"]);
           indicator.show("ready");
-          indicator.element.after(photoPreview(pose.name, generated.url));
+          if (generated.url) indicator.element.after(photoPreview(pose.name, generated.url));
           updateReady();
         } catch (error) {
           const reason = error instanceof TypeError ? "Couldn’t connect. Please try again." : error.message;

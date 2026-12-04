@@ -42,12 +42,13 @@ export async function removeMedia(uid, slot) {
 
 export async function generateMedia(uid, slot) {
   const path = generationPath(uid, slot);
-  await transact(async tx => {
+  const requestId = await transact(async tx => {
     const prior = await tx.read(path);
     if (prior?.state === "complete") throw new Error("This pose has already been generated.");
-    if (jobCanRestart(prior)) {
-      tx.set(path, { uid, slot, state: "queued", requestId: crypto.randomUUID() });
-    }
+    if (!jobCanRestart(prior)) return prior.requestId;
+    const nextRequestId = crypto.randomUUID();
+    tx.set(path, { uid, slot, state: "queued", requestId: nextRequestId });
+    return nextRequestId;
   });
-  return waitForDocument(path, data => ["complete", "failed"].includes(data?.state));
+  return waitForDocument(path, data => data?.requestId === requestId && ["complete", "failed"].includes(data?.state));
 }
