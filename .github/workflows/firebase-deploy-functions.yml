@@ -1,86 +1,41 @@
-name: Inspect the latest calorie estimate
+name: Verify the live Steady member dashboard
 
 on:
   workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Exact deployed commit SHA
+        required: true
+        type: string
 
 jobs:
-  inspect:
+  verify:
     if: github.ref == 'refs/heads/codex/steady-firebase-release-check'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: google-github-actions/auth@v3
+      - uses: actions/checkout@v4
         with:
-          project_id: steady-da7ef
-          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STEADY_DA7EF }}
-      - uses: google-github-actions/setup-gcloud@v3
-      - name: Check access to estimate function logs
-        shell: bash
+          ref: ${{ inputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Compare live member dashboard files to the released commit
+        env:
+          EXPECTED_SHA: ${{ inputs.commit_sha }}
         run: |
-          if entries=$(gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="estimatemealphotos" AND ("Steady background job failed" OR "Calorie estimate" OR "OpenAI calorie estimate")' --project=steady-da7ef --freshness=3h --limit=20 --format=json 2>/tmp/steady-log-read-error); then
-            jq '[.[] | {time: .timestamp, category: ((.textPayload // .jsonPayload.message // "") | [scan("(?:Steady background job failed|Calorie estimate|OpenAI calorie estimate)[ A-Za-z-]{0,65}")])}]' <<< "$entries"
-          elif grep -qi 'permission.denied' /tmp/steady-log-read-error; then
-            echo 'Cloud Logging read denied for this deployment identity.'
-          else
-            echo 'Cloud Logging read failed for another reason.'
-          fi
-      - name: Read the first admin account's current estimate status
-        run: |
-          node <<'NODE'
-          const { execFileSync } = require('node:child_process');
-          const project = 'steady-da7ef';
-          async function inspect() {
-            const token = execFileSync('gcloud', ['auth', 'print-access-token'], { encoding: 'utf8' }).trim();
-            const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
-            const lookup = await fetch('https://identitytoolkit.googleapis.com/v1/projects/' + project + '/accounts:lookup', {
-              method: 'POST', headers, body: JSON.stringify({ email: ['tltong2@accounts.steady-da7ef.web.app'] }),
-            });
-            if (!lookup.ok) return console.log('Firebase account lookup HTTP ' + lookup.status);
-            const uid = (await lookup.json()).users?.[0]?.localId;
-            if (!uid) return console.log('First admin account was not found.');
-            const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'short' }).format(new Date());
-            const malaysiaToday = new Date(date + 'T00:00:00Z');
-            malaysiaToday.setUTCDate(malaysiaToday.getUTCDate() - (malaysiaToday.getUTCDay() + 6) % 7);
-            const week = malaysiaToday.toISOString().slice(0, 10);
-            const mask = new URLSearchParams(['state', 'error', 'planRevision', 'startedAt']
-              .map(field => ['mask.fieldPaths', field]));
-            const path = 'https://firestore.googleapis.com/v1/projects/' + project +
-              '/databases/(default)/documents/calorieReviews/' + encodeURIComponent(uid) + '/jobs/' + week;
-            const job = await fetch(path + '?' + mask, { headers });
-            if (!job.ok) return console.log('Firebase estimate status HTTP ' + job.status);
-            const data = await job.json();
-            const fields = data.fields ?? {};
-            const messages = [
-              'The photos couldn’t be estimated right now.',
-              'The estimate service couldn’t check your admin access.',
-              'This review is no longer current.',
-              'The calorie estimate service has reached its API quota.',
-              'The calorie estimate service can’t access its model.',
-              'The calorie estimate service is busy.',
-              'The calorie estimate service couldn’t process the request.',
-              'The calorie estimate service didn’t respond.',
-              'The service didn’t finish the estimate.',
-              'The service returned an incomplete estimate.',
-              'The estimate didn’t cover each photographed meal.',
-              'A saved ',
-              'The service couldn’t load a saved ',
-              'Too many estimates.',
-              'Some photos were hard to estimate.',
-            ];
-            const message = fields.error?.stringValue;
-            const startedAt = Number(fields.startedAt?.integerValue);
-            const state = fields.state?.stringValue;
-            console.log(JSON.stringify({
-              state: ['queued', 'running', 'failed', 'complete'].includes(state) ? state : 'unknown',
-              startedAt: Number.isFinite(startedAt) ? new Date(startedAt).toISOString() : null,
-              lastUpdated: data.updateTime,
-              standalone: fields.planRevision?.nullValue === null || fields.planRevision?.nullValue === 'NULL_VALUE',
-              errorCategory: message ? messages.find(prefix => message.startsWith(prefix)) ?? 'unclassified' : null,
-            }));
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]]
+          site=https://steady-da7ef.web.app
+          download=$(mktemp)
+          check_file() {
+            local route=$1 expected=$2
+            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route" -o "$download"
+            cmp "$download" "$expected"
+            printf 'Live route matches the release: %s\n' "$route"
           }
-          inspect().catch(error => {
-            console.error('Estimate status check failed: ' + error.name);
-            process.exitCode = 1;
-          });
-          NODE
+
+          check_file '/dashboard' public/features/programme/pages/dashboard/index.html
+          check_file '/dashboard?plan=exercise' public/features/programme/pages/dashboard/index.html
+          check_file '/features/programme/pages/dashboard/boot.js?v=member-panes-1' public/features/programme/pages/dashboard/boot.js
+          check_file '/features/programme/pages/dashboard/dashboard.js?v=member-panes-1' public/features/programme/pages/dashboard/dashboard.js
+          check_file '/features/programme/programme_module.js?v=member-panes-1' public/features/programme/programme_module.js
