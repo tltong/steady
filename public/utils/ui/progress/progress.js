@@ -1,5 +1,5 @@
 import { requestSteady } from "/utils/steady_request.js";
-import { calorieReviewComments, comparisonLabel, estimateRange, kcal, maintenanceLabel } from "/features/calorie_review/calorie_review_module.js?v=calorie-results-1";
+import { calorieReviewComments, comparisonLabel, currentCalorieComparison, kcal } from "/features/calorie_review/calorie_review_module.js?v=meal-photos-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
 const weeksPerPage = 8;
@@ -209,22 +209,31 @@ export function calorieHistorySection(reviews, openCalorieReport) {
     card.append(el("p", "No calorie reviews in this period."));
     return card;
   }
-  for (const [index, { week, day, estimate, comparison }] of reviews.entries()) {
+  for (const [index, { week, day, estimate, comparison: savedComparison }] of reviews.entries()) {
     if (!estimate) continue;
+    const date = dateFormat.format(dateFrom(day));
+    if (openCalorieReport) {
+      const row = el("div", undefined, "progress-calorie-week progress-calorie-link");
+      const dayLabel = el("time", date);
+      dayLabel.dateTime = day;
+      dayLabel.id = "calorie-report-day-" + week;
+      const view = el("button", "View review results", "account-button");
+      view.type = "button";
+      view.setAttribute("aria-haspopup", "dialog");
+      view.setAttribute("aria-describedby", dayLabel.id);
+      view.addEventListener("click", () => openCalorieReport(week));
+      row.append(dayLabel, view);
+      card.append(row);
+      continue;
+    }
     const result = el("details");
     result.className = "progress-calorie-week";
     result.open = index === 0;
-    result.append(el("summary", `${dateFormat.format(dateFrom(day))} · ${kcal(estimate.calories)} estimated`),
-      el("p", "Estimated range · " + estimateRange(estimate)));
+    result.append(el("summary", `${date} · ${kcal(estimate.calories)} estimated`));
+    const comparison = currentCalorieComparison(savedComparison);
     if (comparison) result.append(el("p", comparisonLabel(comparison.status)),
-      el("p", "Estimated daily needs · " + maintenanceLabel(comparison)));
+      el("p", "Estimated daily maintenance calories · " + kcal(comparison.maintenance)));
     result.append(calorieReviewComments(estimate));
-    if (openCalorieReport) {
-      const view = el("button", "View review results", "account-button");
-      view.type = "button";
-      view.addEventListener("click", () => openCalorieReport(week));
-      result.append(view);
-    }
     card.append(result);
   }
   return card;

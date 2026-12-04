@@ -5,7 +5,7 @@ try {
   if (account) {
     document.body.dataset.admin = String(account.admin);
     document.querySelector("#edit-greeting-name").dataset.greetingName = account.greetingName;
-    const { initializeDashboard } = await import("./dashboard.js?v=calorie-results-1");
+    const { initializeDashboard } = await import("./dashboard.js?v=meal-photos-1");
     initializeDashboard(account.id);
   }
 } catch {

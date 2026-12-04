@@ -1,5 +1,5 @@
-import { jobCanRestart, listDocuments, observeDocument, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js?v=calorie-results-1";
-import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js";
+import { jobCanRestart, listDocuments, observeDocument, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js?v=meal-photos-1";
+import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js?v=meal-photos-1";
 
 const root = uid => `calorieReviews/${uid}`;
 const reviewPath = (uid, week) => `${root(uid)}/weeks/${week}`;
@@ -14,7 +14,8 @@ export const readReviews = uid => listDocuments(`${root(uid)}/weeks`);
 export const readReview = (uid, week) => readDocument(reviewPath(uid, week));
 export const readDraft = (uid, week) => readDocument(draftPath(uid, week));
 export const readReviewJob = (uid, week) => readDocument(jobPath(uid, week));
-export const readDraftPhoto = (uid, week, id) => readFile(photoPath(uid, week, id));
+// Meal uploads are already limited to 600 KB by Storage rules.
+export const readDraftPhoto = (uid, week, id) => readFile(photoPath(uid, week, id), { withoutRange: true });
 
 export function deleteReview(uid, week, estimateId) {
   return transact(async tx => {
@@ -64,7 +65,9 @@ export function saveDraft(uid, draft, priorRevision, photos) {
   const uploads = photos.map(({ id, file }) => ({ path: photoPath(uid, draft.week, id), file }));
   return (async () => {
     try {
-      await Promise.all(uploads.map(({ path, file }) => uploadFile(path, file)));
+      const results = await Promise.allSettled(uploads.map(({ path, file }) => uploadFile(path, file)));
+      const failed = results.find(result => result.status === "rejected");
+      if (failed) throw failed.reason;
       const previous = await transact(async tx => {
         const path = draftPath(uid, draft.week);
         const [current, job] = await Promise.all([tx.read(path), tx.read(jobPath(uid, draft.week))]);

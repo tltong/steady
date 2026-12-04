@@ -310,10 +310,11 @@ service cloud.firestore {
 
     match /calorieReviews/{uid}/completion/{week} {
       function canCompareSavedReview() {
+        let comparison = get(/databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week)).data.get('comparison', null);
         return resource != null && resource.data.state == 'complete' &&
           resource.data.requestId != request.resource.data.requestId &&
           request.resource.data.profile is map &&
-          get(/databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week)).data.get('comparison', null) == null;
+          (comparison == null || comparison.get('version', 0) != 2);
       }
       allow read: if own(uid);
       allow delete: if removingOwnCalorieReview(uid, week);

@@ -4,12 +4,13 @@ import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
   deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob,
   readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js?v=calorie-results-1";
+} from "./infrastructure/review_repository.js?v=meal-photos-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export const readCalorieReviews = readSummaries;
+export const currentCalorieComparison = comparison => comparison?.version === 2 ? comparison : null;
 
 export async function observeCalorieReview(week, receive, onError) {
   const account = await requireAccount();
@@ -27,8 +28,7 @@ function savedComparisonProfile(reviews, weights) {
 
 export async function draftPhoto(id, week) {
   const account = await requireAccount();
-  const photo = await readDraftPhoto(account.id, week, id);
-  return URL.createObjectURL(photo);
+  return readDraftPhoto(account.id, week, id);
 }
 
 async function saveReviewDraft(uid, form, week, days) {
@@ -89,14 +89,17 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     if (!previous?.estimate) throw new Error("Estimate your meals first.");
     if (body.action === "report") return { review: previous };
     if (body.action === "profile") {
+      if (previous.profile) return { profile: previous.profile };
       const [reviews, weights] = await Promise.all([readReviews(uid), loadWeights()]);
       return { profile: savedComparisonProfile(reviews, weights) };
     }
     if (body.action !== undefined) throw new Error("Choose a calorie review action.");
     if (body.profile !== null && (!body.profile || typeof body.profile !== "object" || Array.isArray(body.profile))) {
-      throw new Error("Enter at least three details to compare your calories.");
+      throw new Error("Enter your birth year, height, weight, sex and activity level to compare your calories.");
     }
-    if (!previous.comparison && (!previous.finished || body.profile !== null)) await finishEstimate(uid, body.week, body.profile);
+    if (!currentCalorieComparison(previous.comparison) && (!previous.finished || body.profile !== null)) {
+      await finishEstimate(uid, body.week, body.profile);
+    }
     return { review: await readReview(uid, body.week) };
   }
   const diet = account.trainer || account.admin ? null : await loadDiet();
@@ -130,4 +133,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal, maintenanceLabel } from "./components/calorie_review.js?v=calorie-results-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=meal-photos-1";

@@ -43,7 +43,7 @@ async function finishReview(uid, week, requestId, details) {
   await transact(async tx => {
     const [job, current] = await Promise.all([tx.read(finishQueue(uid, week)), tx.read(review(uid, week))]);
     if (job?.requestId !== requestId || job.state !== "running" || !current?.estimate) throw new Error("Review unavailable.");
-    if (!current.finished || (!current.comparison && details.comparison)) {
+    if (!current.finished || (details.comparison && current.comparison?.version !== details.comparison.version)) {
       const record = { ...current, ...details, finished: true };
       tx.set(review(uid, week), record);
       tx.set(summary(uid, week), summaryOf(record));

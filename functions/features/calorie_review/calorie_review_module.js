@@ -4,7 +4,7 @@ const { readProgramme } = require("../programme/programme_module.js");
 const { getUser } = require("../../utils/firebase/auth.js");
 const { runJob } = require("../../utils/firebase/job.js");
 const { estimateCalories, MealEstimateError, openAiKey } = require("../../utils/llm/llm_utils.js");
-const { calorieProfile, compareCalories } = require("./domain/calorie_profile.js");
+const { calorieProfile, compareCalories, comparisonVersion } = require("./domain/calorie_profile.js");
 const { firstBytesMatch, meals, validDraft } = require("./domain/photos.js");
 const {
   estimateQueue, finishQueue, readDraft, readPhoto, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews,
@@ -88,13 +88,13 @@ const finishMealReview = onDocumentWritten({
   await runJob(event, finishQueue(uid, week), async job => {
     const review = await readEstimate(uid, week);
     if (job.uid !== uid || job.week !== week || !review?.estimate) throw new Error("Review unavailable.");
-    if (job.profile === null || review.comparison) {
+    if (job.profile === null || review.comparison?.version === comparisonVersion) {
       await finishReview(uid, week, job.requestId, {});
       return;
     }
     const year = Number(review.day.slice(0, 4));
     const parsed = calorieProfile(year).safeParse(job.profile);
-    if (!parsed.success) throw new MealEstimateError("Enter at least three valid details to compare your calories.");
+    if (!parsed.success) throw new MealEstimateError("Enter your birth year, height, weight, sex and activity level to compare your calories.");
     const comparison = compareCalories(review.estimate, parsed.data, year);
     if (!comparison) throw new MealEstimateError("Please double-check your height, weight and birth year.");
     await finishReview(uid, week, job.requestId, { comparison, profile: parsed.data, profileSavedAt: Date.now() });

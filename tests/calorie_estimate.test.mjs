@@ -24,7 +24,8 @@ test("a completed three-meal estimate accepts formatting differences without los
   const output = { meals: returned, calorieComment: "Estimated from the portions shown. ".repeat(20), nutritionComment: null,
     nutritionRating: "good", nutritionSuggestion: "Add beans for variety." };
   t.mock.method(globalThis, "fetch", async (_, options) => {
-    const { text } = JSON.parse(options.body);
+    const { text, input } = JSON.parse(options.body);
+    assert.match(input[0].content[0].text, /Leave out discussion of photo quality, uncertainty, and portion or serving sizes/);
     const schema = text.format.schema.properties.meals;
     assert.equal(schema.minItems, 3);
     assert.equal(schema.maxItems, 3);
@@ -44,41 +45,38 @@ test("a completed three-meal estimate accepts formatting differences without los
   assert.deepEqual(estimate.meals[3], { meal: "snacks", skipped: true });
 });
 
-test("any three valid details can be used for a comparison", () => {
-  const year = 2026;
-  const profile = { birthYear: 1990, height: 171, weight: 78, sex: "female", activity: "medium" };
-  const fields = Object.keys(profile);
-  for (const [index, field] of fields.entries()) {
-    for (const omitted of fields.slice(index + 1)) {
-      const partial = { ...profile };
-      delete partial[field];
-      delete partial[omitted];
-      assert.ok(calorieProfile(year).safeParse(partial).success);
-      const comparison = compareCalories({ low: 1750, high: 2350 }, partial, year);
-      assert.ok(comparison.maintenanceLow < comparison.maintenanceHigh);
-      assert.equal(comparison.differenceLow, 1750 - comparison.maintenanceHigh);
-      assert.equal(comparison.differenceHigh, 2350 - comparison.maintenanceLow);
-      assert.equal(comparison.status, "uncertain");
-    }
+const year = 2026;
+const completeProfile = { birthYear: 1996, height: 170, weight: 70, sex: "male", activity: "medium" };
+
+test("maintenance comparison requires all five details", () => {
+  const schema = calorieProfile(year);
+  for (const missing of Object.keys(completeProfile)) {
+    const partial = { ...completeProfile };
+    delete partial[missing];
+    assert.equal(schema.safeParse(partial).success, false, missing);
   }
-  assert.equal(calorieProfile(year).safeParse({ height: 171, weight: 78 }).success, false);
-  assert.equal(calorieProfile(year).safeParse({ birthYear: 2018, height: 171, weight: 78 }).success, false);
-  assert.equal(calorieProfile(year).safeParse({ ...profile, age: 36 }).success, false);
+  assert.equal(schema.safeParse({ ...completeProfile, birthYear: 2018 }).success, false);
+  assert.equal(schema.safeParse({ ...completeProfile, activity: "unknown" }).success, false);
+  assert.equal(schema.safeParse({ ...completeProfile, age: 30 }).success, false);
+  assert.ok(schema.safeParse(completeProfile).success);
 });
 
-test("comparison ranges distinguish a deficit, a surplus and overlapping needs", () => {
-  const year = 2026;
-  const partial = { birthYear: 1990, height: 171, weight: 78 };
-  const exact = { ...partial, sex: "female", activity: "medium" };
-  assert.equal(compareCalories({ low: 800, high: 1100 }, partial, year).status, "below");
-  assert.equal(compareCalories({ low: 3300, high: 3800 }, partial, year).status, "above");
-  assert.equal(compareCalories({ low: 1800, high: 3000 }, partial, year).status, "uncertain");
-  const comparison = compareCalories({ low: 1100, high: 1300 }, exact, year);
-  assert.equal(comparison.maintenance, comparison.maintenanceHigh);
-  assert.equal(comparison.maintenance, comparison.maintenanceLow);
-  const { birthYear, ...details } = exact;
+test("all three activity levels use the displayed rounded maintenance for the comparison", () => {
+  const estimate = { calories: 2180, low: 1400, high: 2600 };
+  const expected = [
+    { activity: "low", maintenance: 1940, difference: 240, status: "above" },
+    { activity: "medium", maintenance: 2180, difference: 0, status: "near" },
+    { activity: "high", maintenance: 2430, difference: -250, status: "below" },
+  ];
+  for (const { activity, ...result } of expected) {
+    const comparison = compareCalories(estimate, { ...completeProfile, activity }, year);
+    assert.deepEqual(comparison, { version: 2, ...result });
+    assert.equal(comparison.difference, estimate.calories - comparison.maintenance);
+  }
+  const { birthYear, ...details } = completeProfile;
   const legacy = calorieProfile(year).parse({ ...details, age: year - birthYear });
-  assert.deepEqual(compareCalories({ low: 1100, high: 1300 }, legacy, year), comparison);
+  assert.deepEqual(compareCalories(estimate, legacy, year), compareCalories(estimate, completeProfile, year));
+  assert.deepEqual(estimate, { calories: 2180, low: 1400, high: 2600 });
 });
 
 test("invalid calorie values and duplicate meals still fail validation", async t => {

@@ -1,6 +1,6 @@
-import { draftPhoto, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=calorie-results-1";
+import { currentCalorieComparison, draftPhoto, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=meal-photos-1";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=calorie-results-1";
+import { requestSteady } from "/utils/steady_request.js?v=meal-photos-1";
 
 const meals = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"],
@@ -12,20 +12,16 @@ const dateFormat = new Intl.DateTimeFormat("en-MY", {
 const kcalFormat = new Intl.NumberFormat("en-MY");
 const formatDate = day => dateFormat.format(new Date(day + "T00:00:00Z"));
 export const kcal = value => kcalFormat.format(value) + " kcal";
-export const estimateRange = estimate => kcalFormat.format(estimate.low) + "–" + kcal(estimate.high);
 
 const outcomes = {
   below: "Estimated calorie deficit",
   above: "Estimated calorie surplus",
-  uncertain: "Too close to tell",
-  near: "Could be near maintenance",
+  near: "At estimated maintenance",
 };
 const ratings = { good: "Good", medium: "Medium", bad: "Bad" };
 export const comparisonLabel = status => outcomes[status] ?? "";
-export function maintenanceLabel(comparison) {
-  if (comparison.maintenance !== undefined) return kcal(comparison.maintenance);
-  return estimateRange({ low: comparison.maintenanceLow, high: comparison.maintenanceHigh });
-}
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+const photoOrSizeCaveat = /\b(?:uncertain\w*|unclear|unknown|portions?|(?:serving|food) sizes?|limited (?:evidence|visibility|information)|(?:cannot|can’t|can't|hard to|difficult to) (?:see|tell|judge|know|determine|estimate))\b/i;
 
 function element(tag, text, properties = {}) {
   return Object.assign(document.createElement(tag), text === undefined ? properties : { ...properties, textContent: text });
@@ -36,8 +32,11 @@ export function calorieReviewComments(estimate) {
   for (const [key, label] of [["calorieComment", "Calorie comment"], ["nutritionComment", "Nutrition comment"],
     ["nutritionSuggestion", "One thing to try"]]) {
     if (!estimate[key]) continue;
+    const text = key === "nutritionSuggestion" ? estimate[key] : [...sentences.segment(estimate[key])]
+      .map(({ segment }) => segment).filter(sentence => !photoOrSizeCaveat.test(sentence)).join(" ").replace(/\s+/g, " ").trim();
+    if (!text) continue;
     const section = element("section");
-    section.append(element("h3", label), element("p", estimate[key]));
+    section.append(element("h3", label), element("p", text));
     comments.append(section);
   }
   comments.hidden = !comments.childElementCount;
@@ -115,7 +114,9 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   const content = dialog.querySelector(".calorie-fields");
   const error = dialog.querySelector('[role="alert"]');
   const status = dialog.querySelector('[role="status"]');
+  const photoProgress = dialog.querySelector(".calorie-photo-progress");
   const close = dialog.querySelector(".account-close");
+  const photoPreviews = new Map();
   let step = "date";
   let draft = freshDraft();
   let info;
@@ -135,8 +136,14 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   }
 
   function useDraft(saved) {
+    const retained = new Set(saved ? Object.values(saved.meals).flatMap(meal => meal.ids) : []);
+    for (const [id, url] of photoPreviews) {
+      if (retained.has(id)) continue;
+      URL.revokeObjectURL(url);
+      photoPreviews.delete(id);
+    }
     draft = saved ? {
-      day: saved.day, legacyNote: saved.note ?? "", revision: saved.revision,
+      week: saved.week, day: saved.day, legacyNote: saved.note ?? "", revision: saved.revision,
       groups: meals.map(([meal]) => saved.meals[meal]),
     } : freshDraft();
   }
@@ -221,12 +228,14 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     return button(label, action, "button");
   }
 
-  async function run(label, task, recover) {
+  async function run(label, task, { recover, photoChange = false } = {}) {
     if (busy) return;
     busy = true;
     showError();
     status.textContent = label;
     status.hidden = false;
+    photoProgress.hidden = !photoChange;
+    if (photoChange) photoProgress.scrollIntoView({ block: "nearest" });
     content.inert = true;
     close.disabled = true;
     try {
@@ -241,6 +250,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       busy = false;
       content.inert = false;
       status.hidden = true;
+      photoProgress.hidden = true;
       close.disabled = false;
     }
   }
@@ -255,7 +265,53 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
         next("Continue to meals", () => run("Saving review day…", async () => {
           await persistDraft({ day: day.value });
           overviewPage();
-        }, reloadAfterConflict))));
+        }, { recover: reloadAfterConflict }))));
+  }
+
+  function photoPreview(id, week, label) {
+    const image = element("img", undefined, { alt: label, hidden: true });
+    const placeholder = element("p", "Loading photo…", { className: "calorie-preview-placeholder" });
+    const retry = button("Retry preview", loadPhoto);
+    retry.hidden = true;
+    retry.setAttribute("aria-label", "Retry preview for " + label);
+
+    async function loadPhoto() {
+      placeholder.textContent = "Loading photo…";
+      retry.hidden = true;
+      let url = photoPreviews.get(id);
+      let timeout;
+      try {
+        if (!url) {
+          const blob = await Promise.race([
+            draftPhoto(id, week),
+            new Promise((_, reject) => {
+              timeout = setTimeout(() => reject(new Error("Photo preview timed out.")), 12_000);
+            }),
+          ]);
+          if (!image.isConnected || !dialog.open) return;
+          url = URL.createObjectURL(blob);
+          photoPreviews.set(id, url);
+        }
+        image.src = url;
+        await image.decode();
+        if (!image.isConnected || !dialog.open) return;
+        image.hidden = false;
+        placeholder.hidden = true;
+      } catch {
+        if (!image.isConnected || !dialog.open) return;
+        if (url && photoPreviews.get(id) === url) {
+          URL.revokeObjectURL(url);
+          photoPreviews.delete(id);
+        }
+        placeholder.textContent = "Preview unavailable";
+        retry.hidden = false;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    queueMicrotask(loadPhoto);
+    return [image, placeholder, retry];
   }
 
   function mealPage(index, preserveHeading) {
@@ -270,8 +326,11 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       id: "calorie-meal-note", maxLength: 900, rows: 3, value: savedNote,
       placeholder: "Portions, ingredients or drinks for this meal",
     });
-    const saveGroup = async (updated, files = [], target, done = () => mealPage(index, true)) => {
-      await run("Saving " + meal + "…", async () => {
+    const saveGroup = async (updated, { files = [], target, done = () => mealPage(index, true) } = {}) => {
+      const removing = updated.ids.length < group.ids.length;
+      const photoChange = removing || files.length > 0;
+      const label = removing ? "Removing photo…" : files.length ? "Uploading photos…" : "Saving " + meal + "…";
+      await run(label, async () => {
         const photos = [];
         for (const file of files) {
           const url = URL.createObjectURL(file);
@@ -283,8 +342,13 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
         }
         const groups = draft.groups.with(index, { ...updated, note: note.value.trim() });
         await persistDraft({ groups }, photos);
+        // The saved IDs follow the order in which the optimized photos were uploaded.
+        const added = draft.groups[index].ids.slice(updated.ids.length);
+        for (const [position, id] of added.entries()) {
+          photoPreviews.set(id, URL.createObjectURL(photos[position][1]));
+        }
         done();
-      }, reloadAfterConflict);
+      }, { recover: reloadAfterConflict, photoChange });
       if (target) content.querySelector(target)?.focus();
     };
 
@@ -300,19 +364,17 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       if (files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 24_000_000)) {
         return showError("Choose JPG, PNG or WebP photos under 24 MB each.");
       }
-      saveGroup(group, files, ".calorie-photo-list li:last-child button");
+      saveGroup(group, { files, target: "#calorie-photos:not(:disabled), .calorie-photo-list li:last-child [data-remove-photo]" });
     });
 
     const list = element("ul", undefined, { className: "calorie-photo-list" });
     group.ids.forEach((id, photoIndex) => {
       const item = element("li");
-      const image = element("img", undefined, {
-        alt: name + " photo " + (photoIndex + 1),
-      });
-      draftPhoto(id, planCalendar(new Date()).monday).then(url => { image.src = url; }, () => { image.alt = "Photo unavailable"; });
-      const remove = button("Remove", () => saveGroup({ ...group, ids: group.ids.filter(photo => photo !== id) }, [], "input[type=file]"));
+      const remove = button("Remove", () => saveGroup({ ...group, ids: group.ids.filter(photo => photo !== id) },
+        { target: "#calorie-photos" }));
       remove.setAttribute("aria-label", "Remove " + meal + " photo " + (photoIndex + 1));
-      item.append(image, remove);
+      remove.dataset.removePhoto = "";
+      item.append(...photoPreview(id, draft.week, name + " photo " + (photoIndex + 1)), remove);
       list.append(item);
     });
     const skipped = element("input", undefined, { type: "checkbox", checked: group.skipped, disabled: Boolean(group.ids.length) });
@@ -321,11 +383,11 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     skipped.addEventListener("change", () => {
       const checked = skipped.checked;
       skipped.checked = group.skipped;
-      saveGroup({ ...group, skipped: checked }, [], "input[type=checkbox]");
+      saveGroup({ ...group, skipped: checked }, { target: "input[type=checkbox]" });
     });
     leaveMeal = done => {
       if (note.value.trim() === savedNote) done();
-      else saveGroup(group, [], undefined, done);
+      else saveGroup(group, { done });
     };
     content.append(element("p", "Photos upload and save when you add them. You can add up to three.", { className: "field-hint" }),
       labelled("Add " + meal + " photos", picker), list, skipLabel,
@@ -349,7 +411,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       run("Moving your note…", async () => {
         await persistDraft({ legacyNote: "", groups: draft.groups.with(index, { ...group, note }) });
         overviewPage();
-      }, reloadAfterConflict);
+      }, { recover: reloadAfterConflict });
     });
     section.append(element("summary", "Move a note from your previous draft"), element("p", draft.legacyNote), form);
     return section;
@@ -408,7 +470,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   function intakeSummary() {
     const summary = element("div", undefined, { className: "calorie-total" });
     summary.append(element("strong", kcal(review.estimate.calories)),
-      element("span", "Estimated daily intake · Range " + estimateRange(review.estimate)));
+      element("span", "Estimated daily calorie intake"));
     return summary;
   }
 
@@ -427,44 +489,56 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       ["medium", "Medium · regular walking or exercise"], ["high", "High · very active days"]], profile.activity);
     sex.required = activity.required = false;
     const submit = element("button", "Compare calories", { className: "button", type: "submit" });
+    const fields = [
+      ["birthYear", "Year of birth", birthYear], ["height", "Height in cm", height], ["weight", "Weight in kg", weight],
+      ["sex", "Sex used by the calorie formula", sex], ["activity", "Usual activity level", activity],
+    ];
     form.addEventListener("submit", event => {
       event.preventDefault();
-      const fields = Object.entries({ birthYear, height, weight, sex, activity })
-        .filter(([, field]) => field.value !== "");
-      if (fields.length < 3) return showError("Enter at least three details to compare your calories.");
-      const details = Object.fromEntries(fields.map(([key, field]) =>
+      const missing = fields.filter(([, , field]) => field.value === "");
+      if (missing.length) {
+        showError("Fill in the missing details to compare your calories. " + missing.map(([, label]) => label).join(", ") + ".");
+        missing[0][2].focus();
+        return;
+      }
+      const details = Object.fromEntries(fields.map(([key, , field]) =>
         [key, field.type === "number" ? field.valueAsNumber : field.value]));
-      run("Saving your comparison…", async () => {
-        ({ review } = await requestReview({ week: review.week, profile: details }));
-        if (review.week === watchedWeek) cardReview = review;
-        resultPage();
-      });
+      saveReview(details);
     });
-    form.append(labelled("Year of birth", birthYear), labelled("Height in cm", height), labelled("Weight in kg", weight),
-      labelled("Sex used by the calorie formula", sex), labelled("Usual activity level", activity),
-      actions(button("Back to report", resultPage), submit));
+    form.append(...fields.map(([, label, field]) => labelled(label, field)),
+      actions(button("Back to report", resultPage), button("Save meal review", () => saveReview(null)), submit));
     transition("Compare your calories",
-      element("p", "Fill in at least three details. Steady saves them for next time. The comparison is for adults who aren’t pregnant or breastfeeding."),
+      element("p", "Fill in all five details for a comparison, or save your meal review now. Steady saves submitted details for next time."),
+      element("p", "The comparison is for adults who aren’t pregnant or breastfeeding.", { className: "field-hint" }),
       form);
   }
 
+  function saveReview(profile) {
+    run(profile ? "Saving your comparison…" : "Saving your meal review…", async () => {
+      ({ review } = await requestReview({ week: review.week, profile }));
+      if (review.week === watchedWeek) cardReview = review;
+      if (profile) resultPage();
+      else dialog.close();
+    });
+  }
+
   function comparisonSection(comparison) {
-    const section = element("section");
-    section.append(element("h3", comparisonLabel(comparison.status)),
-      element("p", "Estimated daily needs · " + maintenanceLabel(comparison)));
-    if (comparison.differenceLow !== undefined && comparison.status !== "uncertain") {
-      const range = [Math.abs(comparison.differenceLow), Math.abs(comparison.differenceHigh)].sort((a, b) => a - b);
-      section.append(element("p", "Estimated " + (comparison.status === "below" ? "deficit" : "surplus") + " · " +
-        (range[0] === range[1] ? kcal(range[0]) : estimateRange({ low: range[0], high: range[1] }))));
-    }
-    if (comparison.status === "uncertain") {
-      section.append(element("p", "Your estimated intake overlaps the range for your daily needs."));
-    }
+    const section = element("section", undefined, { className: "calorie-total calorie-maintenance" });
+    section.append(element("h3", "Estimated daily maintenance calories"),
+      element("strong", kcal(comparison.maintenance)),
+      element("p", "A conservative estimate for maintaining your current weight. Weight-loss targets are separate.", { className: "field-hint" }),
+      element("p", comparisonLabel(comparison.status) + " · " + kcal(Math.abs(comparison.difference))));
     return section;
   }
 
   function resultPage() {
-    const { comparison, estimate, day } = review;
+    const { estimate, day } = review;
+    const comparison = currentCalorieComparison(review.comparison);
+    const noona = document.body.dataset.coachTeam === "noona";
+    const photo = element("img", undefined, {
+      className: "calorie-report-coach", src: noona ? "/assets/noona-diet-ready.webp" : "/assets/steady-diet-coach-ready.webp",
+      alt: noona ? "Noona diet coach" : "Oppa diet coach", width: 600, height: 400, decoding: "async",
+    });
     const list = element("ul", undefined, { className: "calorie-results" });
     for (const meal of estimate.meals) {
       const line = element("li");
@@ -479,9 +553,9 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       profilePage(profile);
     }));
     const canDelete = isAdmin && review.week === planCalendar(new Date()).monday;
-    transition("Your food report", element("p", formatDate(day), { className: "field-hint" }),
-      intakeSummary(), list, ...(rating ? [element("p", "Nutrition balance · " + rating)] : []),
-      calorieReviewComments(estimate), ...(comparison ? [comparisonSection(comparison)] : [compare]),
+    transition("Your food report", photo, element("p", formatDate(day), { className: "field-hint" }),
+      intakeSummary(), comparison ? comparisonSection(comparison) : compare,
+      list, ...(rating ? [element("p", "Nutrition balance · " + rating)] : []), calorieReviewComments(estimate),
       actions(button("Done", () => dialog.close()),
         ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
         ...(canDelete ? [button("Delete review", confirmDelete)] : [])));
@@ -558,6 +632,11 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   }
 
   close.addEventListener("click", exitReview);
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    for (const url of photoPreviews.values()) URL.revokeObjectURL(url);
+    photoPreviews.clear();
+  });
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
     exitReview();
