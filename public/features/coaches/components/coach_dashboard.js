@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { changeCoachMedia, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-6";
+import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-7";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;
@@ -511,7 +511,7 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
     return image;
   }
 
-  function uploadControl(slot, title, url, extra) {
+  function uploadControl(slot, title, url, extra, showingFile = true) {
     const card = el("article", undefined, "trainer-photo-card");
     card.append(el("h3", title));
     if (url && slot !== "cv") card.append(photoPreview(title, url));
@@ -524,12 +524,13 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
       runMedia("Uploading…", async () => {
         const { url } = await changeCoachMedia(profile.id, slot, "POST", file);
         setUrl(slot, url);
+        if (slot === "reference") profile.referenceSlot = slot;
         profilePage(home, nameCard);
         message("Upload saved.");
       });
     });
     const controls = el("div", undefined, "trainer-row-actions");
-    if (profile.files?.[slot]?.failed) {
+    if (showingFile && profile.files?.[slot]?.failed) {
       const reasons = {
         missing: "This file is no longer in storage. Upload a replacement.",
         permission: "Storage denied access to this file.",
@@ -541,7 +542,7 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
         ? "File is saved, but the preview could not load."
         : "Couldn’t check whether a file is saved."), "trainer-hint"));
     }
-    if (url || profile.files?.[slot]?.exists) {
+    if (showingFile && (url || profile.files?.[slot]?.exists)) {
       const remove = btn("Remove", () => runMedia("Removing…", async () => {
         await api(mediaUrl(slot), { method: "DELETE" });
         setUrl(slot, null);
@@ -567,7 +568,10 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   const canGenerate = (slot, pose) => !pose.url && !pose.generationUsed &&
     (!profile.files || profile.files[slot]?.exists === false);
   const missing = poses.filter(([slot, pose]) => canGenerate(slot, pose));
-  const referenceAvailable = Boolean(profile.reference || profile.files?.reference?.exists);
+  const useProfilePhoto = profile.referenceSlot === "profile-1";
+  const profilePhotoSaved = Boolean(profile.photos[0] || profile.files?.["profile-1"]?.exists);
+  const separatePhotoSaved = Boolean(profile.reference || profile.files?.reference?.exists);
+  const referenceAvailable = useProfilePhoto ? profilePhotoSaved : separatePhotoSaved;
   const ready = el("p", undefined, "trainer-hint");
   const indicators = new Map();
 
@@ -606,7 +610,26 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   }
 
   const grid = el("div", undefined, "trainer-profile-grid");
-  const generation = uploadControl("reference", "Reference photo for generation", profile.reference);
+  const generation = uploadControl("reference", "Reference photo for generation", useProfilePhoto ? null : profile.reference,
+    undefined, !useProfilePhoto);
+  const referenceChoice = el("div", undefined, "trainer-row-actions");
+  const chooseReference = slot => runMedia("Saving reference…", async () => {
+    await changeCoachReference(profile.id, slot);
+    profile.referenceSlot = slot;
+    profilePage(home, nameCard);
+    message("Reference photo saved.");
+  });
+  if (useProfilePhoto) {
+    referenceChoice.append(el("p", profilePhotoSaved ? "Using your main profile photo." : "Upload a main profile photo to use it here.", "trainer-hint"));
+    if (separatePhotoSaved) referenceChoice.append(btn("Use saved separate photo", () => chooseReference("reference")));
+  } else {
+    const adopt = btn("Use main profile photo", () => chooseReference("profile-1"));
+    adopt.disabled = !profilePhotoSaved;
+    referenceChoice.append(adopt);
+  }
+  const referencePicker = generation.querySelector("input[type=file]");
+  referencePicker.setAttribute("aria-label", "Upload a separate reference photo");
+  referencePicker.before(referenceChoice, el("p", "Or upload a separate reference photo.", "trainer-hint"));
   if (home.generationAvailable && missing.length === poses.length) {
     const generateAll = btn("Generate photo set", () => generatePhotos(poses), "button");
     generateAll.disabled = !referenceAvailable;
@@ -641,7 +664,8 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   }
   progress.append(generation, ready, grid);
   const notices = [];
-  if (Object.values(profile.files ?? {}).some(file => file.failed) || profile.generationStatusUnavailable) {
+  if (Object.entries(profile.files ?? {}).some(([slot, file]) => !(useProfilePhoto && slot === "reference") && file.failed) ||
+      profile.generationStatusUnavailable) {
     const retry = panel("Some profile files couldn’t load");
     const retryButton = btn("Retry loading files", () => showCoachProfile(home, nameCard));
     retry.append(el("p", "You can still manage the files shown below.", "trainer-hint"), retryButton);

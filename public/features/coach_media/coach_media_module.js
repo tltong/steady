@@ -1,11 +1,11 @@
 import { requireAccount } from "../account/account_module.js";
 import { mainProfilePhotoSlot, trainerPhotoPrompt, trainerPoses } from "./domain/poses.js";
 import {
-  generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia,
-  removeMedia, requestSavedThumbnail, saveMedia,
-} from "./infrastructure/media_repository.js?v=coach-files-6";
+  generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia, readReferenceSettings,
+  removeMedia, requestProfileThumbnail, requestSavedThumbnail, saveMedia, selectReference,
+} from "./infrastructure/media_repository.js?v=coach-files-7";
 
-import { readProfileFiles } from "./application/profile_files.js?v=coach-files-6";
+import { readProfileFiles } from "./application/profile_files.js?v=coach-files-7";
 
 const workoutSlot = /^workout-[A-Za-z0-9-]{1,80}$/;
 const allowedImage = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -55,23 +55,34 @@ export async function coachMedia(uid, owner = false, preview = false) {
 // Storage still authorize every read; no bearer download links are created.
 export async function loadCoachProfileMedia(uid) {
   const generationJobs = readGenerations(uid).catch(() => null);
-  const { files, jobs } = await readProfileFiles([...coachSlots], {
-    read: slot => readMedia(uid, slot),
-    download: async (path, slot, record) => {
-      const thumbnail = thumbnailBlob(record.thumbnail);
-      if (thumbnail) return thumbnail;
-      if (Object.hasOwn(trainerPoses, slot)) {
-        const job = (await generationJobs)?.find(item => item.slot === slot && item.state === "complete");
-        if (job && path === `coaches/${uid}/${slot}/${job.requestId}`) {
-          const savedThumbnail = await requestSavedThumbnail(uid, slot, path).catch(() => null);
-          if (savedThumbnail) return thumbnailBlob(savedThumbnail);
+  const [{ files, jobs }, settings] = await Promise.all([
+    readProfileFiles([...coachSlots], {
+      read: slot => readMedia(uid, slot),
+      download: async (path, slot, record) => {
+        const thumbnail = thumbnailBlob(record.thumbnail);
+        if (thumbnail) return thumbnail;
+        if (slot === mainProfilePhotoSlot) {
+          const preview = requestProfileThumbnail(uid, path).then(data => {
+            const blob = thumbnailBlob(data);
+            if (!blob) throw new Error("No preview is available for this photo.");
+            return blob;
+          });
+          return Promise.any([getProfileMediaBlob(path), preview]).catch(error => { throw error.errors[0]; });
         }
-      }
-      return getProfileMediaBlob(path);
-    },
-    makeUrl: blob => URL.createObjectURL(blob),
-    generations: () => generationJobs,
-  });
+        if (Object.hasOwn(trainerPoses, slot)) {
+          const job = (await generationJobs)?.find(item => item.slot === slot && item.state === "complete");
+          if (job && path === `coaches/${uid}/${slot}/${job.requestId}`) {
+            const savedThumbnail = await requestSavedThumbnail(uid, slot, path).catch(() => null);
+            if (savedThumbnail) return thumbnailBlob(savedThumbnail);
+          }
+        }
+        return getProfileMediaBlob(path);
+      },
+      makeUrl: blob => URL.createObjectURL(blob),
+      generations: () => generationJobs,
+    }),
+    readReferenceSettings(uid).catch(() => null),
+  ]);
   const poses = Object.fromEntries(Object.entries(trainerPoses).map(([slot, pose]) => [slot, {
     name: pose.name,
     url: files[slot].url,
@@ -82,10 +93,18 @@ export async function loadCoachProfileMedia(uid) {
     photos: [files[mainProfilePhotoSlot].url],
     cv: files.cv.url,
     reference: files.reference.url,
+    referenceSlot: settings?.slot ?? "reference",
     poses,
     files,
     generationStatusUnavailable: jobs === null,
   };
+}
+
+export async function changeCoachReference(uid, slot) {
+  const account = await requireAccount();
+  if (!account.trainer || account.id !== uid) throw new Error("Only the coach can change the reference photo.");
+  if (![mainProfilePhotoSlot, "reference"].includes(slot)) throw new Error("Choose a valid reference photo.");
+  await selectReference(uid, slot);
 }
 
 export function openCoachMedia(uid, slot) {
@@ -108,7 +127,6 @@ export async function changeCoachMedia(uid, slot, method, file, generate = false
   }
   if (generate) {
     if (!Object.hasOwn(trainerPoses, slot)) throw new Error("Choose an occasion to generate.");
-    if (!(await readMedia(uid, "reference"))) throw new Error("Upload a reference photo first.");
     const job = await generateMedia(uid, slot);
     if (job.state === "failed") throw new Error(job.error || "Couldn’t generate this photo. Try again or upload one.");
     return { url: await openCoachMedia(uid, slot) };

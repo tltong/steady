@@ -223,12 +223,40 @@ service cloud.firestore {
       allow delete: if (own(uid) && coach()) || (uid == 'oppa' && admin() && slot.matches('^workout-.*$'));
     }
 
+    function coachMediaFile(uid, slot) {
+      return /databases/$(db)/documents/coachMedia/$(uid)/files/$(slot);
+    }
+    function coachReferenceSettings(uid) {
+      return /databases/$(db)/documents/coachMedia/$(uid)/settings/reference;
+    }
+
+    match /coachMedia/{uid}/settings/reference {
+      allow get: if own(uid) && coach();
+      allow create, update: if own(uid) && coach() && request.resource.data.keys().hasOnly(['slot']) &&
+        request.resource.data.slot in ['profile-1', 'reference'] &&
+        existsAfter(coachMediaFile(uid, request.resource.data.slot));
+    }
+
     match /coachMedia/{uid}/generations/{slot} {
       function poseSlot() {
         return slot in ['ready', 'building', 'on-track', 'ahead', 'behind', 'regroup', 'celebrate'];
       }
+      function hasSelectedReference() {
+        let settings = coachReferenceSettings(uid);
+        let source = exists(settings) ? get(settings).data.slot : 'reference';
+        return request.resource.data.get('referenceSlot', 'reference') == source && exists(coachMediaFile(uid, source));
+      }
+      function requestsProfileThumbnail() {
+        let file = getAfter(coachMediaFile(uid, slot)).data;
+        let data = request.resource.data;
+        return data.keys().hasOnly(['uid', 'slot', 'path', 'state', 'requestId', 'requestedAt']) &&
+          data.uid == uid && data.slot == slot && data.state == 'thumbnail' && tokenId(data.requestId) &&
+          recent(data.requestedAt, 1) && data.path == file.path && !('thumbnail' in file) &&
+          (resource == null || (data.requestId != resource.data.requestId &&
+            (data.path != resource.data.path || resource.data.requestedAt <= request.time.toMillis() - 60000)));
+      }
       function requestsSavedThumbnail() {
-        let file = get(/databases/$(db)/documents/coachMedia/$(uid)/files/$(slot)).data;
+        let file = get(coachMediaFile(uid, slot)).data;
         let data = request.resource.data;
         return resource.data.state == 'complete' && resource.data.uid == uid && resource.data.slot == slot &&
           file.path == 'coaches/' + uid + '/' + slot + '/' + resource.data.requestId && !('thumbnail' in file) &&
@@ -237,11 +265,11 @@ service cloud.firestore {
           recent(data.thumbnailRequestedAt, 1) && resource.data.get('thumbnailRequestedAt', 0) <= request.time.toMillis() - 60000;
       }
       allow read: if own(uid) || admin();
-      allow create, update: if own(uid) && coach() && canQueue() && baseJob(request.resource.data, uid) &&
-        poseSlot() &&
-        request.resource.data.slot == slot && request.resource.data.keys().hasOnly(['uid', 'slot', 'requestId', 'state']) &&
-        exists(/databases/$(db)/documents/coachMedia/$(uid)/files/reference) &&
-        !exists(/databases/$(db)/documents/coachMedia/$(uid)/files/$(slot));
+      allow create, update: if own(uid) && coach() && poseSlot() && canQueue() && baseJob(request.resource.data, uid) &&
+        request.resource.data.slot == slot &&
+        request.resource.data.keys().hasOnly(['uid', 'slot', 'requestId', 'state', 'referenceSlot']) &&
+        hasSelectedReference() && !exists(coachMediaFile(uid, slot));
+      allow create, update: if own(uid) && coach() && slot == 'profile-1' && requestsProfileThumbnail();
       allow update: if own(uid) && coach() && poseSlot() && requestsSavedThumbnail();
     }
 

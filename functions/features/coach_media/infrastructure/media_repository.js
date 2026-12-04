@@ -5,7 +5,6 @@ const { takeQuota } = require("../../../utils/firebase/job.js");
 
 const mediaRecord = (uid, slot) => `coachMedia/${uid}/files/${slot}`;
 const generation = (uid, slot) => `coachMedia/${uid}/generations/${slot}`;
-const reference = uid => readDocument(mediaRecord(uid, "reference"));
 const allowGeneration = uid => takeQuota(`coachMedia/${uid}/limits/generate`, 12);
 const readPose = (uid, slot) => readDocument(mediaRecord(uid, slot));
 const generatedPath = (uid, slot, requestId) => `coaches/${uid}/${slot}/${requestId}`;
@@ -41,8 +40,7 @@ async function saveGeneratedPhoto(uid, slot, requestId, output) {
   }
 }
 
-async function prepareSavedThumbnail(uid, slot, job) {
-  const path = generatedPath(uid, slot, job.requestId);
+async function prepareSavedThumbnail(uid, slot, path) {
   const current = await readPose(uid, slot);
   if (current?.path !== path || current.thumbnail) return;
   const { bytes } = await readFile(path, 5 * 1024 * 1024);
@@ -57,4 +55,4 @@ async function removeCoachMedia(uid) {
   await Promise.all([removeTree(`coachMedia/${uid}`), removeFiles(`coaches/${uid}/`)]);
 }
 
-module.exports = { generation, allowGeneration, reference, readPose, saveGeneratedPhoto, prepareSavedThumbnail, removeCoachMedia };
+module.exports = { generation, generatedPath, allowGeneration, readPose, saveGeneratedPhoto, prepareSavedThumbnail, removeCoachMedia };
