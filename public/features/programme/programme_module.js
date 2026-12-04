@@ -15,7 +15,7 @@ import {
   saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking,
 } from "./infrastructure/programme_repository.js?v=coach-tabs-1";
 
-export { isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
+export { datesOfWeek, isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
 export { emptyExerciseWeek, exerciseTargetDays } from "./domain/exercise-goals.js";
 export { noonaCoaches } from "./domain/noona_coaches.js";
 

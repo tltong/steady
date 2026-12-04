@@ -1,6 +1,6 @@
 import { draftPhoto } from "/features/calorie_review/calorie_review_module.js";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js";
+import { requestSteady } from "/utils/steady_request.js?v=admin-calorie-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
 const meals = [

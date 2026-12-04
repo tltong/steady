@@ -296,7 +296,8 @@ service cloud.firestore {
       allow read: if own(uid);
       allow create, update: if member(uid) && canQueue() && baseJob(request.resource.data, uid) &&
         date(week) && request.resource.data.week == week && date(request.resource.data.day) &&
-        tokenId(request.resource.data.revision) && tokenId(request.resource.data.planRevision) &&
+        tokenId(request.resource.data.revision) &&
+        (tokenId(request.resource.data.planRevision) || (admin() && request.resource.data.planRevision == null)) &&
         request.resource.data.keys().hasOnly(['uid', 'week', 'day', 'revision', 'planRevision', 'requestId', 'state']) &&
         get(/databases/$(db)/documents/calorieReviews/$(uid)/drafts/$(week)).data.revision == request.resource.data.revision;
     }

@@ -53,14 +53,16 @@ async function saveReviewDraft(uid, form, week, days) {
   return { draft };
 }
 
-export async function calorieReview(plan, calendar, body, editingDraft, weights) {
+export async function calorieReview(calendar, body, editingDraft, { loadDiet, loadWeights }) {
   const account = await requireAccount();
-  if (account.trainer || plan.state !== "active") {
+  const diet = account.trainer || account.admin ? null : await loadDiet();
+  if (account.trainer || (!account.admin && diet?.state !== "active")) {
     throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
   }
   const uid = account.id;
   const week = calendar.monday;
-  const days = plan.days.filter(day => day.editable).map(day => day.date);
+  const days = account.admin ? calendar.days.filter(day => day <= calendar.today)
+    : diet.days.filter(day => day.editable).map(day => day.date);
   if (editingDraft) return saveReviewDraft(uid, body, week, days);
   if (body?.action === "estimate") {
     const current = await readDraft(uid, week);
@@ -71,7 +73,7 @@ export async function calorieReview(plan, calendar, body, editingDraft, weights)
     if (meals.some(meal => !meal.skipped && !meal.ids.length) || !meals.some(meal => meal.ids.length)) {
       throw new Error("Add at least one photo and mark meals without photos as skipped.");
     }
-    await estimateDraft(uid, week, current.day, current.revision, plan.revision);
+    await estimateDraft(uid, week, current.day, current.revision, account.admin ? null : diet.revision);
     return { review: await readReview(uid, week) };
   }
   if (body) {
@@ -82,8 +84,8 @@ export async function calorieReview(plan, calendar, body, editingDraft, weights)
     return { review: await readReview(uid, body.week) };
   }
   void pruneOldDrafts(uid, week).catch(() => undefined);
-  const [draft, all, job, link] = await Promise.all([
-    readDraft(uid, week), readReviews(uid), readReviewJob(uid, week), readCoachLink(uid),
+  const [draft, all, job, link, weights] = await Promise.all([
+    readDraft(uid, week), readReviews(uid), readReviewJob(uid, week), readCoachLink(uid), loadWeights(),
   ]);
   const review = all.find(row => row.week === week) ?? null;
   const latest = all.filter(row => row.profile).sort((a, b) => b.profileSavedAt - a.profileSavedAt)[0];
@@ -96,4 +98,4 @@ export async function calorieReview(plan, calendar, body, editingDraft, weights)
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal } from "./components/calorie_review.js";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, estimateRange, kcal } from "./components/calorie_review.js?v=admin-calorie-1";

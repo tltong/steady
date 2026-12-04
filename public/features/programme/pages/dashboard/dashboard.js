@@ -2,13 +2,14 @@ import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { requestSteady } from "/utils/steady_request.js";
 import { studentPane } from "../../components/member_tools.js?v=team-photos-1";
 import { progressPane } from "/utils/ui/progress/progress.js";
-import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js";
+import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=admin-calorie-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { noonaCoaches } from "/features/programme/programme_module.js";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js";
 
 const { coachHistoryPane, requestCoachMoment, startCoachMoments } = await loadCoachMessagesUI();
+const isAdmin = document.body.dataset.admin === "true";
 
 const main = document.querySelector("#main");
 const heading = document.querySelector("#dashboard-heading");
@@ -676,7 +677,7 @@ function showLevelProgress(plan) {
 
 function displayPlan(plan) {
   state = plan;
-  showCalorieReview(currentPane === "diet" && !exercise && plan.state === "active");
+  showCalorieReview(currentPane === "diet" && !exercise && (isAdmin || plan.state === "active"));
   programmeStage.hidden = plan.state !== "active" || !plan.levelCount;
   if (!programmeStage.hidden) {
     const track = exercise ? "Exercise" : "Diet";

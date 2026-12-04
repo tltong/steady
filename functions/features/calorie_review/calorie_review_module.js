@@ -1,6 +1,7 @@
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { readAccount } = require("../account/account_module.js");
 const { readProgramme } = require("../programme/programme_module.js");
+const { getUser } = require("../../utils/firebase/auth.js");
 const { runJob } = require("../../utils/firebase/job.js");
 const { estimateCalories, MealEstimateError, openAiKey } = require("../../utils/llm/llm_utils.js");
 const { calorieProfile, compareCalories } = require("./domain/calorie_profile.js");
@@ -21,6 +22,15 @@ function isWeekDay(week, day) {
   const monday = new Date(week + "T00:00:00Z");
   const date = new Date(day + "T00:00:00Z");
   return monday.getUTCDay() === 1 && date >= monday && date - monday < 7 * 86_400_000;
+}
+
+async function eligibleForEstimate(uid, job) {
+  if (job.planRevision === null) {
+    const user = await getUser(uid);
+    return user?.customClaims?.steadyAdmin === true && !user.disabled;
+  }
+  const diet = (await readProgramme(uid))?.diet;
+  return diet && diet.revision === job.planRevision && job.day >= diet.start;
 }
 
 async function loadGroups(uid, week, draft) {
@@ -44,14 +54,14 @@ const estimateMealPhotos = onDocumentWritten({
 }, async event => {
   const { uid, week } = event.params;
   await runJob(event, estimateQueue(uid, week), async job => {
-    const [account, programme, draft, prior] = await Promise.all([
-      readAccount(uid), readProgramme(uid), readDraft(uid, week), readEstimate(uid, week),
+    const [account, eligible, draft, prior] = await Promise.all([
+      readAccount(uid), eligibleForEstimate(uid, job), readDraft(uid, week), readEstimate(uid, week),
     ]);
     const today = todayInMalaysia();
-    if (job.uid !== uid || job.week !== week || !account || account.trainer || !programme?.diet ||
-        programme.diet.revision !== job.planRevision || !validDraft(draft) || draft.revision !== job.revision ||
+    if (job.uid !== uid || job.week !== week || !account || account.trainer || !eligible ||
+        !validDraft(draft) || draft.revision !== job.revision ||
         draft.day !== job.day || !isWeekDay(week, today) || !isWeekDay(week, job.day) ||
-        job.day > today || job.day < programme.diet.start || prior) {
+        job.day > today || prior) {
       throw new Error("Invalid or outdated calorie review.");
     }
     if (!await allowEstimate(uid)) throw new MealEstimateError("Too many estimates. Try again in a few minutes.");
