@@ -50,9 +50,9 @@ Perform all authentication operations through the utilities in `utils/firebase`.
 
 Route all LLM calls through `utils/llm/llm_utils.js`. This wrapper delegates to the corresponding `<llm>_util.js` implementation in the same directory.
 
-## Public HTTP APIs
+## HTTP-triggered Firebase Cloud Functions
 
-Expose HTTP endpoints publicly only when necessary. Explain why public access is needed and obtain explicit confirmation up front before implementing a new public endpoint or expanding an existing endpoint's public access.
+Before implementing an HTTP-triggered Firebase Cloud Function, explain why it is needed and obtain explicit approval. If the function will allow public invocation, include why public access is needed in the approval request. Obtain explicit approval before expanding public invocation access for an existing HTTP function.
 
 ## Data compatibility
 
