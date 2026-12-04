@@ -3,14 +3,14 @@ function withDeadline(operation, timeout) {
   return Promise.race([
     Promise.resolve().then(operation),
     new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("File request timed out.")), timeout);
+      timer = setTimeout(() => reject(Object.assign(new Error("File request timed out."), { code: "steady/timeout" })), timeout);
     }),
   ]).finally(() => clearTimeout(timer));
 }
 
 export async function readProfileFiles(slots, { read, download, generations, makeUrl = value => value }, timeout = {}) {
   const readMs = timeout.read ?? 5000;
-  const downloadMs = timeout.download ?? 8000;
+  const downloadMs = timeout.download ?? 12000;
   const [files, jobs] = await Promise.all([
     Promise.all(slots.map(async slot => {
       let record;
@@ -24,8 +24,15 @@ export async function readProfileFiles(slots, { read, download, generations, mak
         const data = await withDeadline(() => download(record.path), downloadMs);
         const url = makeUrl(data);
         return [slot, { exists: true, url }];
-      } catch {
-        return [slot, { exists: true, url: null, failed: true }];
+      } catch (error) {
+        const reasons = {
+          "storage/object-not-found": "missing",
+          "storage/unauthorized": "permission",
+          "storage/unauthenticated": "permission",
+          "steady/invalid-file": "invalid",
+          "steady/timeout": "timeout",
+        };
+        return [slot, { exists: true, url: null, failed: true, reason: reasons[error?.code] ?? "unknown" }];
       }
     })),
     withDeadline(generations, readMs).catch(() => null),

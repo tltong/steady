@@ -1,7 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
-import { loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-2";
+import { loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-files-3";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
 const view = document.body.dataset.view;
@@ -531,9 +531,16 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
     });
     const controls = el("div", undefined, "trainer-row-actions");
     if (profile.files?.[slot]?.failed) {
-      card.append(el("p", profile.files[slot].exists
+      const reasons = {
+        missing: "This file is no longer in storage. Upload a replacement.",
+        permission: "Storage denied access to this file.",
+        invalid: "This file isn’t a supported photo or PDF. Upload a replacement.",
+        timeout: "Storage did not respond in time for this file.",
+      };
+      const file = profile.files[slot];
+      card.append(el("p", reasons[file.reason] ?? (file.exists
         ? "File is saved, but the preview could not load."
-        : "Couldn’t check whether a file is saved.", "trainer-hint"));
+        : "Couldn’t check whether a file is saved."), "trainer-hint"));
     }
     if (url || profile.files?.[slot]?.exists) {
       const remove = btn("Remove", () => runMedia("Removing…", async () => {

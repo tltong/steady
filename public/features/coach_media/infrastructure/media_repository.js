@@ -1,5 +1,5 @@
 import { jobCanRestart, listDocuments, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js";
-import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js";
+import { deleteFile, readFile, readProfileFile, uploadFile } from "../../../utils/firebase/storage.js?v=coach-files-3";
 
 const recordPath = (uid, slot) => `coachMedia/${uid}/files/${slot}`;
 const generationPath = (uid, slot) => `coachMedia/${uid}/generations/${slot}`;
@@ -8,6 +8,7 @@ export const readMedia = (uid, slot) => readDocument(recordPath(uid, slot));
 export const listMedia = uid => listDocuments(`coachMedia/${uid}/files`);
 export const readGenerations = uid => listDocuments(`coachMedia/${uid}/generations`);
 export const getMediaBlob = readFile;
+export const getProfileMediaBlob = readProfileFile;
 
 export async function saveMedia(uid, slot, file) {
   const record = recordPath(uid, slot);

@@ -1,8 +1,8 @@
 import { requireAccount } from "../account/account_module.js";
 import { mainProfilePhotoSlot, trainerPhotoPrompt, trainerPoses } from "./domain/poses.js";
-import { generateMedia, getMediaBlob, listMedia, readGenerations, readMedia, removeMedia, saveMedia } from "./infrastructure/media_repository.js";
+import { generateMedia, getMediaBlob, getProfileMediaBlob, listMedia, readGenerations, readMedia, removeMedia, saveMedia } from "./infrastructure/media_repository.js?v=coach-files-3";
 
-import { readProfileFiles } from "./application/profile_files.js";
+import { readProfileFiles } from "./application/profile_files.js?v=coach-files-3";
 
 const workoutSlot = /^workout-[A-Za-z0-9-]{1,80}$/;
 const allowedImage = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -45,7 +45,7 @@ export async function coachMedia(uid, owner = false, preview = false) {
 export async function loadCoachProfileMedia(uid) {
   const { files, jobs } = await readProfileFiles([...coachSlots], {
     read: slot => readMedia(uid, slot),
-    download: getMediaBlob,
+    download: getProfileMediaBlob,
     makeUrl: blob => URL.createObjectURL(blob),
     generations: () => readGenerations(uid),
   });

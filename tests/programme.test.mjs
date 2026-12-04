@@ -46,15 +46,15 @@ test("coach profile isolates a failed download and a stalled file record", async
   const { files, jobs } = await readProfileFiles(["photo", "cv", "reference", "pose", "ready"], {
     read: slot => slot === "pose" ? pending() : slot === "ready" ? undefined : { path: slot },
     download: path => {
-      if (path === "cv") throw new Error("Permission denied");
+      if (path === "cv") throw Object.assign(new Error("Not found"), { code: "storage/object-not-found" });
       if (path === "reference") return pending();
       return "blob:photo";
     },
     generations: pending,
   }, { read: 25, download: 25 });
   assert.deepEqual(files.photo, { exists: true, url: "blob:photo" });
-  assert.deepEqual(files.cv, { exists: true, url: null, failed: true });
-  assert.deepEqual(files.reference, { exists: true, url: null, failed: true });
+  assert.deepEqual(files.cv, { exists: true, url: null, failed: true, reason: "missing" });
+  assert.deepEqual(files.reference, { exists: true, url: null, failed: true, reason: "timeout" });
   assert.deepEqual(files.pose, { exists: null, url: null, failed: true });
   assert.deepEqual(files.ready, { exists: false, url: null });
   assert.equal(jobs, null);
