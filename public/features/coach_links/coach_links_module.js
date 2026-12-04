@@ -34,8 +34,13 @@ export async function prepareCoach(account) {
   throw new Error("Couldn’t reserve a coach invite. Try again.");
 }
 
+export { readStudents as linkedStudentLinks };
+
 export async function linkedMembers(trainerId) {
-  const links = await readStudents(trainerId);
+  return linkedMemberProfiles(await readStudents(trainerId));
+}
+
+export async function linkedMemberProfiles(links) {
   const members = await Promise.all(links.map(async link => {
     const account = await readAccountProfile(link.studentId);
     return account && { id: link.studentId, username: account.username, greetingName: account.greetingName, linkedAt: link.startedAt };

@@ -2,14 +2,12 @@ import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=coach-plans-1";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
 import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-delete-1";
+import { coachDashboard } from "/features/coaches/coaches_module.js?v=coach-tabs-1";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
 
-const view = document.body.dataset.view;
-const content = document.querySelector("#trainer-content");
-const { message, showError, run } = feedback(
-  document.querySelector("#trainer-status"), document.querySelector("#trainer-error"),
-);
-const page = new URL(location.href);
+const outlet = document.querySelector("#trainer-content");
+const nav = document.querySelector("#trainer-nav");
+const heading = document.querySelector("#trainer-heading");
 const dateFormat = new Intl.DateTimeFormat("en-MY", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
@@ -27,16 +25,16 @@ function studentUrl(student, tab, week) {
 }
 
 function navigation(items) {
-  const nav = document.querySelector("#trainer-nav");
-  nav.replaceChildren(...items.map(([text, url, current]) => {
-    const anchor = link(text, url);
+  if (!nav.children.length) nav.append(...items.map(([text, url]) => link(text, url)));
+  items.forEach(([, , current], index) => {
+    const anchor = nav.children[index];
     if (current) anchor.setAttribute("aria-current", "page");
-    return anchor;
-  }));
+    else anchor.removeAttribute("aria-current");
+  });
   nav.hidden = false;
 }
 
-function planEditor(track, initial, opts) {
+function planEditor({ run, showError, message }, track, initial, opts) {
   return sharedPlanEditor(track, initial, {
     ...opts, run, showError, message,
     openPhoto: id => openCoachMedia(opts.trainerId, `workout-${id}`),
@@ -143,7 +141,7 @@ function removePlanControl(track, plan, onRemove) {
   return box;
 }
 
-function savedPlanList(track, plans, adopt) {
+function savedPlanList({ message }, track, plans, adopt, counts) {
   const card = panel(`Saved ${track} plans`);
   const list = el("ul", undefined, "trainer-student-list");
   const empty = el("p", `Adopt the default ${track} plan or create your own.`);
@@ -152,9 +150,12 @@ function savedPlanList(track, plans, adopt) {
   for (const plan of plans) {
     const item = el("li", undefined, "saved-plan-row");
     const details = el("div");
-    const count = plan.studentCount ?? 0;
-    details.append(link(plan.name, editorUrl(track, plan.id)),
-      el("small", `${count} linked ${count === 1 ? "student" : "students"}`));
+    const countLabel = el("small", "Loading student count…");
+    void counts.then(result => {
+      const count = result?.get(plan.id) ?? 0;
+      countLabel.textContent = result ? `${count} linked ${count === 1 ? "student" : "students"}` : "Student count unavailable";
+    });
+    details.append(link(plan.name, editorUrl(track, plan.id)), countLabel);
     item.append(details, removePlanControl(track, plan, () => {
       item.remove();
       empty.hidden = Boolean(list.children.length);
@@ -169,7 +170,8 @@ function savedPlanList(track, plans, adopt) {
   return card;
 }
 
-function showSavedLibraryPlan(track, plan, trainerId, fromStudent, focus = false, editing = false) {
+function showSavedLibraryPlan(screen, track, plan, trainerId, fromStudent, focus = false, editing = false) {
+  const { content, message } = screen;
   const heading = el("h2", plan.name);
   heading.tabIndex = -1;
   const actions = el("div", undefined, "trainer-row-actions");
@@ -179,12 +181,12 @@ function showSavedLibraryPlan(track, plan, trainerId, fromStudent, focus = false
   editArea.id = "saved-plan-editor";
   editArea.hidden = true;
   const name = field(plan.name, { required: true, maxLength: 80 });
-  const { form } = planEditor(track, plan.levels, {
+  const { form } = planEditor(screen, track, plan.levels, {
     trainerId, completeWorkout: track === "exercise",
     save: async levels => {
       const updated = await post("/api/trainer", { action: "save-library-plan", track, plan: plan.id,
         revision: plan.revision, name: name.value, levels });
-      showSavedLibraryPlan(track, { ...plan, ...updated, name: name.value.trim(), levels }, trainerId, fromStudent, true);
+      showSavedLibraryPlan(screen, track, { ...plan, ...updated, name: name.value.trim(), levels }, trainerId, fromStudent, true);
       const count = updated.updatedStudents;
       message(count ? `Plan saved. Changes apply to ${count} ${count === 1 ? "student" : "students"} on ${date(updated.effectiveWeek, fullDay)}.` : "Plan saved.");
     },
@@ -201,11 +203,13 @@ function showSavedLibraryPlan(track, plan, trainerId, fromStudent, focus = false
   edit.setAttribute("aria-controls", editArea.id);
   edit.setAttribute("aria-expanded", "false");
   const close = btn("Close editor", () => {
-    showSavedLibraryPlan(track, plan, trainerId, fromStudent);
+    showSavedLibraryPlan(screen, track, plan, trainerId, fromStudent);
     content.querySelector('[aria-controls="saved-plan-editor"]').focus();
   });
   editArea.append(el("p", "Saved changes take effect the following Monday for students assigned to this plan."), close, form);
-  actions.append(edit, removePlanControl(track, plan, () => location.replace(planListUrl(track) + "&deleted=1")));
+  actions.append(edit, removePlanControl(track, plan, () => {
+    if (content.isConnected) location.replace(planListUrl(track) + "&deleted=1");
+  }));
   const back = fromStudent ? link("Back to student’s plan", studentUrl(fromStudent, track))
     : link(`Back to ${track} plans`, planListUrl(track));
   content.replaceChildren(back, heading, actions, reference, editArea);
@@ -213,30 +217,33 @@ function showSavedLibraryPlan(track, plan, trainerId, fromStudent, focus = false
   else if (focus) heading.focus();
 }
 
-async function assignedPlanSheet(home, track, student) {
-  const data = await api("/api/trainer?" + new URLSearchParams({ student }));
+async function assignedPlanSheet(screen, track, student) {
+  const { content, dashboard, message } = screen;
+  const [data, plans] = await Promise.all([
+    api("/api/trainer?" + new URLSearchParams({ student })), dashboard.plans(track),
+  ]);
   const draft = data[track];
   const back = link("Back to student’s plan", studentUrl(student, track));
   if (!draft.levels) {
     content.replaceChildren(back, el("p", "This assigned plan is unavailable."));
     return;
   }
-  if (home.savedPlans[track].some(plan => plan.id === draft.sourcePlanId)) {
-    location.replace(studentPlanEditorUrl(track, student, draft.sourcePlanId));
+  if (plans.some(plan => plan.id === draft.sourcePlanId)) {
+    if (content.isConnected) location.replace(studentPlanEditorUrl(track, student, draft.sourcePlanId));
     return;
   }
   const name = draft.planName || `Assigned ${track} plan`;
   const who = data.greetingName || data.username;
   const effective = date(data.firstMonday, fullDay);
-  const { form } = planEditor(track, draft.levels, {
-    trainerId: home.profile.id,
+  const { form } = planEditor(screen, track, draft.levels, {
+    trainerId: dashboard.uid,
     startingLevel: draft.startingLevel ?? "",
     canContinue: draft.canContinue,
     saveLabel: "Save plan changes",
     save: async (levels, startingLevel) => {
       await post("/api/trainer", { action: "save-plan", student, track,
         levels, startingLevel, revision: draft.revision, week: data.firstMonday });
-      await assignedPlanSheet(home, track, student);
+      await assignedPlanSheet(screen, track, student);
       message(`Plan saved for ${who}. Changes take effect ${effective}.`);
     },
   });
@@ -249,19 +256,21 @@ function studentPlanEditorUrl(track, student, savedId) {
   return base + "&" + params;
 }
 
-async function coachPlansPage(home, track) {
+async function coachPlansPage(screen, track) {
+  const { content, dashboard, message, page, run } = screen;
   const assignedStudent = page.searchParams.get("assignedStudent");
-  if (assignedStudent) return assignedPlanSheet(home, track, assignedStudent);
+  if (assignedStudent) return assignedPlanSheet(screen, track, assignedStudent);
   const selected = page.searchParams.get("plan") ?? page.searchParams.get("template");
-  const trainerId = home.profile.id;
+  const trainerId = dashboard.uid;
   if (selected && selected !== "new") {
-    showSavedLibraryPlan(track, await readLibraryPlan(track, selected), trainerId,
+    showSavedLibraryPlan(screen, track, await readLibraryPlan(track, selected), trainerId,
       page.searchParams.get("fromStudent"), false, page.searchParams.has("edit"));
     return;
   }
   function showSaved(plan, text) {
+    if (!content.isConnected) return;
     history.replaceState(null, "", editorUrl(track, plan.id));
-    showSavedLibraryPlan(track, plan, trainerId, null, true);
+    showSavedLibraryPlan(screen, track, plan, trainerId, null, true);
     message(text);
   }
   let writing = false;
@@ -275,12 +284,16 @@ async function coachPlansPage(home, track) {
     }
   }, adopt), "button");
   if (!selected) {
-    content.replaceChildren(savedPlanList(track, home.savedPlans[track], adopt));
+    const plans = await dashboard.plans(track);
+    if (!content.isConnected) return;
+    const counts = plans.length ? dashboard.studentPlanCounts(track).catch(() => null) : null;
+    content.replaceChildren(savedPlanList(screen, track, plans, adopt, counts));
     if (page.searchParams.has("deleted")) message("Plan removed.");
     return;
   }
+  const defaults = await dashboard.defaultPlan(track);
   const name = field("", { required: true, maxLength: 80 });
-  const { form, use } = planEditor(track, [freshLevel(track)], {
+  const { form, use } = planEditor(screen, track, [freshLevel(track)], {
     trainerId, completeWorkout: track === "exercise",
     save: async levels => {
       if (writing) return;
@@ -302,8 +315,8 @@ async function coachPlansPage(home, track) {
     if (name.value === `Default ${track} plan`) name.value = "";
   }));
   clear.hidden = true;
-  const reference = defaultPlanReference(track, home.defaults[track], () => run("", async () => {
-    use(home.defaults[track]);
+  const reference = defaultPlanReference(track, defaults, () => run("", async () => {
+    use(defaults);
     if (!name.value) name.value = `Default ${track} plan`;
     clear.hidden = false;
     message(track === "exercise" ? "Default plan loaded. Add any missing workout links, instructions, and photos before saving."
@@ -315,7 +328,7 @@ async function coachPlansPage(home, track) {
     actions, reference, clear, form);
 }
 
-function studentPlanPicker(track, plans, draft, today, handlers) {
+function studentPlanPicker({ run }, track, plans, draft, today, handlers) {
   const picker = el("form", undefined, "coach-student-plan-picker");
   const selection = el("select");
   selection.required = true;
@@ -385,35 +398,57 @@ function studentPlanPicker(track, plans, draft, today, handlers) {
   return picker;
 }
 
-function studentList(home) {
+async function studentList(screen) {
+  const { content, dashboard, message, page } = screen;
+  const summaries = dashboard.studentPlans().catch(() => null);
+  const [identity, students] = await Promise.all([dashboard.identity(), dashboard.students()]);
   const card = panel("Linked students");
-  if (!home.students.length) {
+  if (!students.length) {
     card.append(el("p", "Share your invite code to link your first student."));
   } else {
     const list = el("ul", undefined, "trainer-student-list");
-    for (const student of home.students) {
+    const labels = new Map();
+    for (const student of students) {
       const item = el("li");
       item.append(link(student.greetingName || student.username, studentUrl(student.id)));
       if (student.greetingName && student.greetingName !== student.username) {
         item.append(el("small", "@" + student.username, "trainer-hint"));
       }
-      const plans = student.plans ?? [];
-      for (const [track, name] of [["diet", "Diet"], ["exercise", "Exercise"]]) {
-        const assignments = plans.filter(plan => plan.track === track).sort((a, b) => a.week.localeCompare(b.week));
-        const current = assignments.find(plan => !plan.scheduled);
-        const scheduled = assignments.find(plan => plan.scheduled);
-        const showUpcoming = scheduled && (scheduled.name !== current?.name || !current);
-        const planNames = [current?.name, showUpcoming && `${scheduled.name} · starts ${date(scheduled.week, shortDate)}`].filter(Boolean);
-        item.append(el("small", `${name} · ${planNames.join(" / ") || "No plan assigned"}`, "trainer-hint"));
-      }
+      const status = el("small", "Loading plans…", "trainer-hint");
+      item.append(status);
+      labels.set(student.id, status);
       list.append(item);
     }
     card.append(list);
+    void summaries.then(rows => {
+      if (!rows) {
+        for (const status of labels.values()) status.textContent = "Plan summaries unavailable";
+        return;
+      }
+      for (const student of rows) {
+        labels.get(student.id)?.replaceWith(...studentPlanLabels(student.plans));
+      }
+    });
   }
-  content.replaceChildren(card);
+  content.replaceChildren(inviteCard(screen, identity), card);
+  if (page.searchParams.get("status") === "student-unlinked" && content.isConnected) {
+    history.replaceState(null, "", "/coach");
+    message("Student unlinked.");
+  }
 }
 
-function inviteCard(home) {
+function studentPlanLabels(plans) {
+  return [["diet", "Diet"], ["exercise", "Exercise"]].map(([track, name]) => {
+    const assignments = plans.filter(plan => plan.track === track);
+    const current = assignments.find(plan => !plan.scheduled);
+    const scheduled = assignments.find(plan => plan.scheduled);
+    const showUpcoming = scheduled && (scheduled.name !== current?.name || !current);
+    const planNames = [current?.name, showUpcoming && `${scheduled.name} · starts ${date(scheduled.week, shortDate)}`].filter(Boolean);
+    return el("small", `${name} · ${planNames.join(" / ") || "No plan assigned"}`, "trainer-hint");
+  });
+}
+
+function inviteCard({ message, run }, home) {
   const section = panel("Coach invite code");
   const code = el("code", home.inviteCode, "trainer-code");
   const copy = btn("Copy code", () => run("Copying…", async () => {
@@ -475,7 +510,9 @@ function coachNameCard(profile) {
   return card;
 }
 
-function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
+function profilePage(screen, home, nameCard, generationStates = new Map(), focusSlot) {
+  const { content, message, run } = screen;
+  if (!content.isConnected) return;
   const profile = home.profile;
   let mediaBusy = false;
   const setUrl = (slot, url) => {
@@ -532,8 +569,8 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
       }
       dialog.close();
       setUrl(slot, null);
-      profilePage(home, nameCard);
-      document.getElementById(`coach-file-${slot}`)?.focus();
+      profilePage(screen, home, nameCard);
+      content.querySelector(`#coach-file-${slot}`)?.focus();
       message(slot === "cv" ? "CV deleted." : "Photo deleted.");
     }), "button");
     const actions = el("div", undefined, "diet-reset-actions");
@@ -564,7 +601,7 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
         const { url } = await changeCoachMedia(profile.id, slot, "POST", file);
         setUrl(slot, url);
         if (slot === "reference") profile.referenceSlot = slot;
-        profilePage(home, nameCard);
+        profilePage(screen, home, nameCard);
         message("Upload saved.");
       });
     });
@@ -635,11 +672,11 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
         } catch (error) {
           const reason = error instanceof TypeError ? "Couldn’t connect. Please try again." : error.message;
           generationStates.set(slot, ["failed", reason]);
-          profilePage(home, nameCard, generationStates, slot);
+          profilePage(screen, home, nameCard, generationStates, slot);
           return;
         }
       }
-      profilePage(home, nameCard, generationStates, firstSlot);
+      profilePage(screen, home, nameCard, generationStates, firstSlot);
     });
   }
 
@@ -650,7 +687,7 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   const chooseReference = slot => runMedia("Saving reference…", async () => {
     await changeCoachReference(profile.id, slot);
     profile.referenceSlot = slot;
-    profilePage(home, nameCard);
+    profilePage(screen, home, nameCard);
     message("Reference photo saved.");
   });
   if (useProfilePhoto) {
@@ -701,16 +738,16 @@ function profilePage(home, nameCard, generationStates = new Map(), focusSlot) {
   if (Object.entries(profile.files ?? {}).some(([slot, file]) => !(useProfilePhoto && slot === "reference") && file.failed) ||
       profile.generationStatusUnavailable) {
     const retry = panel("Some profile files couldn’t load");
-    const retryButton = btn("Retry loading files", () => showCoachProfile(home, nameCard));
+    const retryButton = btn("Retry loading files", () => showCoachProfile(screen, home, nameCard));
     retry.append(el("p", "You can still manage the files shown below.", "trainer-hint"), retryButton);
     notices.push(retry);
   }
-  content.replaceChildren(nameCard, inviteCard(home), ...notices, profileCard, progress);
+  content.replaceChildren(nameCard, inviteCard(screen, home), ...notices, profileCard, progress);
   if (focusSlot) indicators.get(focusSlot).element.focus({ preventScroll: true });
 }
 
-function studentProgress(progress, week) {
-  document.querySelector("#main").classList.add("progress-dashboard");
+function studentProgress(content, progress, week) {
+  if (content.isConnected) document.querySelector("#main").classList.add("progress-dashboard");
   const timeline = el("div");
   if (progress.maintaining) {
     const milestone = panel("All levels complete", "diet-panel maintenance-celebration");
@@ -721,7 +758,7 @@ function studentProgress(progress, week) {
   content.append(timeline);
 }
 
-function studentUnlinkControls(student, data) {
+function studentUnlinkControls(content, student, data) {
   const dialog = el("dialog", undefined, "account-dialog diet-reset-dialog");
   const title = el("h2", "Unlink " + (data.greetingName || data.username) + "?");
   title.id = "unlink-student-title";
@@ -740,7 +777,7 @@ function studentUnlinkControls(student, data) {
     try {
       await unlinkFeedback.run("Unlinking student…", async () => {
         await post("/api/trainer", { action: "disconnect-student", student, linkId: data.linkId });
-        location.replace("/coach?status=student-unlinked");
+        if (content.isConnected) location.replace("/coach?status=student-unlinked");
       }, confirm);
     } finally {
       cancel.disabled = false;
@@ -756,12 +793,15 @@ function studentUnlinkControls(student, data) {
   return [trigger, dialog];
 }
 
-async function studentDetail(home, student, tab) {
+async function studentDetail(screen, student, tab) {
+  const { content, dashboard, message, page } = screen;
   const selectedTab = tab === "diet" || tab === "exercise" ? tab : "progress";
   const suffix = new URLSearchParams({ student });
   if (selectedTab === "progress") suffix.set("view", "progress");
-  const data = await api("/api/trainer?" + suffix);
-  document.querySelector("#trainer-heading").textContent = data.greetingName || data.username;
+  const [data, plans] = await Promise.all([
+    api("/api/trainer?" + suffix), selectedTab === "progress" ? [] : dashboard.plans(selectedTab),
+  ]);
+  if (content.isConnected) heading.textContent = data.greetingName || data.username;
   const nav = el("nav", undefined, "plan-tabs trainer-nav");
   nav.setAttribute("aria-label", "Student");
   for (const [text, target] of [["Progress", "progress"], ["Diet plan", "diet"], ["Exercise plan", "exercise"]]) {
@@ -770,12 +810,12 @@ async function studentDetail(home, student, tab) {
     nav.append(item);
   }
   const studentActions = el("div", undefined, "trainer-row-actions");
-  studentActions.append(link("Back to coach dashboard", "/coach"), ...studentUnlinkControls(student, data));
+  studentActions.append(link("Back to coach dashboard", "/coach"), ...studentUnlinkControls(content, student, data));
   content.replaceChildren(studentActions);
   if (data.greetingName && data.greetingName !== data.username) content.append(el("p", "@" + data.username, "trainer-hint"));
   content.append(nav);
   if (selectedTab === "progress") {
-    studentProgress(data.progress, page.searchParams.get("week"));
+    studentProgress(content, data.progress, page.searchParams.get("week"));
     return;
   }
   const draft = data[tab];
@@ -797,11 +837,11 @@ async function studentDetail(home, student, tab) {
   detailsTitle.tabIndex = -1;
   const levelsView = el("div");
   const closePlanView = () => { details.hidden = true; };
-  const picker = studentPlanPicker(tab, home.savedPlans[tab], draft, data.today, {
+  const picker = studentPlanPicker(screen, tab, plans, draft, data.today, {
     close: closePlanView,
     view(plan) {
       detailsTitle.textContent = plan.name;
-      levelsView.replaceChildren(planLevelsView(tab, plan.levels, home.profile.id));
+      levelsView.replaceChildren(planLevelsView(tab, plan.levels, dashboard.uid));
       details.hidden = false;
       detailsTitle.focus();
     },
@@ -809,7 +849,7 @@ async function studentDetail(home, student, tab) {
     async apply(plan) {
       const result = await post("/api/trainer", { action: "apply-plan", student, track: tab,
         plan, revision: draft.revision, week: data.firstMonday });
-      await studentDetail(home, student, tab);
+      await studentDetail(screen, student, tab);
       message(`${result.planName || "Plan"} applied. It starts ${nextMonday}.`);
     },
   });
@@ -828,7 +868,8 @@ function profileLoadingBar() {
   return bar;
 }
 
-function showCoachProfile(home, nameCard = coachNameCard(home.profile)) {
+function showCoachProfile(screen, home, nameCard = coachNameCard(home.profile)) {
+  const { content } = screen;
   const files = panel("Profile photos and CV");
   const notice = el("p", "Loading photos and CV…", "trainer-hint");
   notice.setAttribute("role", "status");
@@ -836,7 +877,7 @@ function showCoachProfile(home, nameCard = coachNameCard(home.profile)) {
   const retry = btn("Retry loading files", loadFiles);
   retry.hidden = true;
   files.append(notice, bar, retry);
-  content.replaceChildren(nameCard, inviteCard(home), files);
+  content.replaceChildren(nameCard, inviteCard(screen, home), files);
 
   async function loadFiles() {
     retry.hidden = true;
@@ -844,7 +885,7 @@ function showCoachProfile(home, nameCard = coachNameCard(home.profile)) {
     notice.textContent = "Loading photos and CV…";
     try {
       const media = await loadCoachProfileMedia(home.profile.id);
-      profilePage({ ...home, profile: { ...home.profile, ...media } }, nameCard);
+      profilePage(screen, { ...home, profile: { ...home.profile, ...media } }, nameCard);
     } catch {
       bar.hidden = true;
       notice.textContent = "Couldn’t load your profile files. Your display name and invite code are still available.";
@@ -855,13 +896,14 @@ function showCoachProfile(home, nameCard = coachNameCard(home.profile)) {
   void loadFiles();
 }
 
-async function trainerPage() {
+async function renderDashboard(screen) {
+  const { content, dashboard, page } = screen;
   const route = page.searchParams.get("tab");
   const student = page.searchParams.get("student");
-  const bar = route === "profile" && !student ? profileLoadingBar() : null;
-  if (bar) content.append(bar);
-  const home = await api("/api/trainer?view=overview").finally(() => bar?.remove());
-  if (student) return studentDetail(home, student, route);
+  if (student) {
+    nav.hidden = true;
+    return studentDetail(screen, student, route);
+  }
   const tab = ({ template: "diet-plans", "exercise-templates": "exercise-plans" })[route] ?? route;
   navigation([
     ["Students", "/coach", !["diet-plans", "exercise-plans", "profile"].includes(tab)],
@@ -869,28 +911,51 @@ async function trainerPage() {
     ["Exercise plans", planListUrl("exercise"), tab === "exercise-plans"],
     ["Profile", "/coach?tab=profile", tab === "profile"],
   ]);
-  if (tab === "diet-plans" || tab === "exercise-plans") return coachPlansPage(home, tab === "diet-plans" ? "diet" : "exercise");
-  else if (tab === "profile") showCoachProfile(home);
-  else {
-    studentList(home);
-    content.prepend(inviteCard(home));
-    if (page.searchParams.get("status") === "student-unlinked") {
-      history.replaceState(null, "", "/coach");
-      message("Student unlinked.");
-    }
+  if (tab === "diet-plans" || tab === "exercise-plans") {
+    return coachPlansPage(screen, tab === "diet-plans" ? "diet" : "exercise");
   }
+  if (tab === "profile") {
+    const bar = profileLoadingBar();
+    content.append(bar);
+    const identity = await dashboard.identity().finally(() => bar.remove());
+    if (content.isConnected) showCoachProfile(screen, identity);
+    return;
+  }
+  return studentList(screen);
 }
 
-document.querySelector("#trainer-sign-out")?.addEventListener("click", event =>
-  run("Signing out…", async () => {
+export function startCoachDashboard(account) {
+  const dashboard = coachDashboard(account);
+  const signOut = document.querySelector("#trainer-sign-out");
+  let current;
+
+  function openPage() {
+    const content = el("div", undefined, "trainer-screen");
+    const notice = document.querySelector("#trainer-status");
+    const error = document.querySelector("#trainer-error");
+    const nextNotice = notice.cloneNode(false);
+    const nextError = error.cloneNode(false);
+    notice.replaceWith(nextNotice);
+    error.replaceWith(nextError);
+    outlet.replaceChildren(content);
+    heading.textContent = "Coach dashboard";
+    document.querySelector("#main").classList.remove("progress-dashboard");
+    const screen = { content, dashboard, page: new URL(location.href), ...feedback(nextNotice, nextError) };
+    current = screen;
+    void screen.run("Loading…", () => renderDashboard(screen));
+  }
+
+  nav.addEventListener("click", event => {
+    const anchor = event.target.closest("a[href]");
+    if (!anchor || event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    if (anchor.href !== location.href) history.pushState(null, "", anchor.href);
+    openPage();
+  });
+  window.addEventListener("popstate", openPage);
+  signOut.addEventListener("click", () => current.run("Signing out…", async () => {
     await post("/api/account/sign-out", {});
     location.replace("/");
-  }, event.currentTarget));
-
-
-if (view === "trainer") {
-  run("Loading…", async () => {
-    document.querySelector("#trainer-heading").textContent = "Coach dashboard";
-    await trainerPage();
-  });
+  }, signOut));
+  openPage();
 }

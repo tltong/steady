@@ -11,9 +11,9 @@ import { progressReport } from "./domain/progress.js";
 import { dietTimeline, exerciseTimeline, inMaintenance } from "./domain/timeline.js";
 import { readTrainerLevels } from "./domain/trainer-model.js";
 import {
-  readAssignments, readDatedRecords, readLevels, readOverrides, readPlan, readWeightEntries,
+  readAssignments, readAssignmentsForLink, readDatedRecords, readLevels, readOverrides, readPlan, readWeightEntries,
   saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking,
-} from "./infrastructure/programme_repository.js";
+} from "./infrastructure/programme_repository.js?v=coach-tabs-1";
 
 export { isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
 export { emptyExerciseWeek, exerciseTargetDays } from "./domain/exercise-goals.js";
@@ -257,8 +257,8 @@ export async function setMemberLevel(uid, track, level) {
   await saveLevelOverride(uid, track, firstMonday, level);
 }
 
-export async function memberAssignments(uid) {
-  return readAssignments(uid);
+export async function memberAssignments(uid, linkId) {
+  return linkId ? readAssignmentsForLink(uid, linkId) : readAssignments(uid);
 }
 
 export async function assignMemberPlan(uid, link, { track, week, levels, startingLevel, planName, sourcePlanId, newPlan, expectedRevision }) {

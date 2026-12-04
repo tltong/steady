@@ -12,6 +12,10 @@ export const readOverrides = uid => listDocuments(`${programmePath(uid)}/levelCh
 export const readWeightEntries = uid => listDocuments(`${programmePath(uid)}/weights`, { order: ["period", "asc"] });
 export const readDatedRecords = (uid, revision, name) => listDocuments(`${revisionPath(uid, revision)}/${name}`);
 export const readAssignments = uid => listDocuments(`${programmePath(uid)}/assignments`, { order: ["week", "asc"] });
+export async function readAssignmentsForLink(uid, linkId) {
+  const rows = await listDocuments(`${programmePath(uid)}/assignments`, { filters: [["linkId", "==", linkId]] });
+  return rows.sort((first, second) => first.week.localeCompare(second.week));
+}
 
 export function saveWeight(uid, period, grams) {
   const path = `${programmePath(uid)}/weights/${period}`;

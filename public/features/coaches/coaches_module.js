@@ -1,12 +1,13 @@
 import { changeCoachMedia, coachMedia, copyDefaultWorkoutPhoto, ownsWorkoutPhotos } from "../coach_media/coach_media_module.js?v=coach-plans-1";
 import { readAccountProfile, requireAccount } from "../account/account_module.js";
 import {
-  coachDetails, disconnectCoach, inviteAction, linkedMembers, prepareCoach, readCoachLink, saveCoachName,
-} from "../coach_links/coach_links_module.js";
+  coachDetails, disconnectCoach, inviteAction, linkedMemberProfiles, linkedStudentLinks,
+  prepareCoach, readCoachLink, saveCoachName,
+} from "../coach_links/coach_links_module.js?v=coach-tabs-1";
 import {
   assignMemberPlan, defaultLevels, effectiveCoachPlan, exerciseWorkoutsForEditor,
   memberAssignments, memberProgress, planCalendar, readTrainerLevels, requiredStepDays, validId, versionAt,
-} from "../programme/programme_module.js";
+} from "../programme/programme_module.js?v=coach-tabs-1";
 import { listPlans, readSavedPlan, updateSavedPlan } from "./infrastructure/coach_plan_repository.js";
 
 const tracks = ["diet", "exercise"];
@@ -73,31 +74,79 @@ async function memberHome(account) {
   };
 }
 
+function sharePending(load) {
+  let pending;
+  return () => pending ??= load().finally(() => { pending = undefined; });
+}
+
+async function plansForLink(link, monday, firstMonday) {
+  const all = await memberAssignments(link.studentId, link.id);
+  return tracks.flatMap(track => {
+    const versions = all.filter(row => row.track === track);
+    const current = versionAt(versions, monday);
+    const next = versionAt(versions, firstMonday);
+    return [...new Set([current, next])].filter(row => row?.definition)
+      .map(row => ({ track, name: row.planName, week: row.week, scheduled: row.week > monday, sourcePlanId: row.sourcePlanId }));
+  });
+}
+
+function studentPlanCounts(students, track) {
+  const counts = new Map();
+  for (const student of students) {
+    const ids = new Set(student.plans.filter(plan => plan.track === track).map(plan => plan.sourcePlanId));
+    for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function coachDashboard(account) {
+  if (!account?.trainer || !account.id) throw new Error("Sign in to your coach account.");
+  const uid = account.id;
+  const studentLinks = sharePending(() => linkedStudentLinks(uid));
+  const students = sharePending(async () => linkedMemberProfiles(await studentLinks()));
+  const studentPlans = sharePending(async () => {
+    const { monday, firstMonday } = planCalendar(new Date());
+    const [roster, summaries] = await Promise.all([
+      students(),
+      studentLinks().then(links => Promise.all(links.map(async link => [
+        link.studentId, await plansForLink(link, monday, firstMonday),
+      ]))),
+    ]);
+    const byStudent = new Map(summaries);
+    return roster.map(student => ({ ...student, plans: byStudent.get(student.id) ?? [] }));
+  });
+  const identity = sharePending(async () => {
+    const { inviteCode, name } = await prepareCoach(account);
+    return { inviteCode, profile: { id: uid, name }, generationAvailable: true };
+  });
+  return {
+    uid, identity, students, studentPlans,
+    plans: track => {
+      if (!isTrack(track)) throw new Error("Choose a type of plan.");
+      return listPlans(uid, track);
+    },
+    defaultPlan: track => {
+      if (!isTrack(track)) throw new Error("Choose a type of plan.");
+      return defaultCoachPlan(track, planCalendar(new Date()).firstMonday);
+    },
+    studentPlanCounts: async track => studentPlanCounts(await studentPlans(), track),
+  };
+}
+
 async function coachHome(account, includeMedia) {
-  const { monday, firstMonday } = planCalendar(new Date());
-  const { inviteCode, name } = await prepareCoach(account);
-  const [media, students, diet, exercise, ...defaults] = await Promise.all([
-    includeMedia ? coachMedia(account.id, true) : {},
-    linkedMembers(account.id), listPlans(account.id, "diet"), listPlans(account.id, "exercise"),
-    ...tracks.map(track => defaultCoachPlan(track, firstMonday)),
+  const dashboard = coachDashboard(account);
+  const { firstMonday } = planCalendar(new Date());
+  const [identity, media, students, diet, exercise, ...defaults] = await Promise.all([
+    dashboard.identity(), includeMedia ? coachMedia(account.id, true) : {}, dashboard.studentPlans(),
+    ...tracks.map(dashboard.plans), ...tracks.map(dashboard.defaultPlan),
   ]);
-  const byStudent = await Promise.all(students.map(async student => {
-    const [link, all] = await Promise.all([readCoachLink(student.id), memberAssignments(student.id)]);
-    const plans = tracks.flatMap(track => {
-      const versions = all.filter(row => row.track === track && row.linkId === link?.id);
-      const current = versionAt(versions, monday);
-      const next = versionAt(versions, firstMonday);
-      return [...new Set([current, next])].filter(row => row?.definition)
-        .map(row => ({ track, name: row.planName, week: row.week, scheduled: row.week > monday, sourcePlanId: row.sourcePlanId }));
-    });
-    return { ...student, plans };
-  }));
-  const summary = (entries, track) => entries.map(({ id, name, revision }) => ({
-    id, name, revision, studentCount: byStudent.filter(student =>
-      student.plans.some(plan => plan.sourcePlanId === id && plan.track === track)).length,
-  }));
-  return { profile: { id: account.id, name, ...media }, inviteCode, students: byStudent, firstMonday, defaults: { diet: defaults[0], exercise: defaults[1] },
-    savedPlans: { diet: summary(diet, "diet"), exercise: summary(exercise, "exercise") }, generationAvailable: true };
+  const summary = (entries, track) => {
+    const counts = studentPlanCounts(students, track);
+    return entries.map(({ id, name, revision }) => ({ id, name, revision, studentCount: counts.get(id) ?? 0 }));
+  };
+  return { ...identity, profile: { ...identity.profile, ...media }, students, firstMonday,
+    defaults: { diet: defaults[0], exercise: defaults[1] },
+    savedPlans: { diet: summary(diet, "diet"), exercise: summary(exercise, "exercise") } };
 }
 
 async function requireStudent(coachId, uid) {

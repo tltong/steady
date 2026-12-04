@@ -1164,7 +1164,7 @@ main { flex: 1; }
 .trainer-page > h1 { font: 400 clamp(2.5rem, 7vw, 4rem)/1 var(--serif); }
 .trainer-nav { margin-block: 12px 20px; }
 .dashboard-pane { width: 100%; padding: 0; }
-#trainer-content, .trainer-levels, .dashboard-pane-content { display: grid; gap: 16px; }
+#trainer-content, .trainer-screen, .trainer-levels, .dashboard-pane-content { display: grid; gap: 16px; }
 
 .trainer-panel, .trainer-level { min-width: 0; }
 .trainer-panel > * + * { margin-top: 12px; }

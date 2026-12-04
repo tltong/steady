@@ -1,7 +1,11 @@
 import { openAccountPage } from "/features/account/account_module.js";
 
 try {
-  if (await openAccountPage("coach")) await import("../../components/coach_dashboard.js?v=coach-delete-1");
+  const account = await openAccountPage("coach");
+  if (account) {
+    const { startCoachDashboard } = await import("../../components/coach_dashboard.js?v=coach-tabs-1");
+    startCoachDashboard(account);
+  }
 } catch {
   const error = document.querySelector("#trainer-error");
   error.textContent = "Couldn’t open your coach dashboard. Reload to try again.";
