@@ -1,4 +1,4 @@
-name: Verify the live Steady coach team photos
+name: Verify the live Steady admin calorie review
 
 on:
   workflow_dispatch:
@@ -12,9 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9222992e4c2a99070e257ed9bab118c4fa12adbb
+          ref: 0add8170776507af6f074d6d329d1d6d9ec5ea89
           persist-credentials: false
-      - name: Verify the coach route and JavaScript
+      - name: Verify the Diet dashboard and calorie review JavaScript
         run: |
           site=https://steady-da7ef.web.app
           check_dir=$(mktemp -d)
@@ -26,13 +26,10 @@ jobs:
             printf 'Live route matches the release: %s\n' "$route"
           }
 
-          check_file '/' public/features/account/pages/home/index.html
-          check_file '/dashboard?plan=coaches' public/features/programme/pages/dashboard/index.html
-          check_file '/features/account/pages/home/home.js?v=team-photos-1' public/features/account/pages/home/home.js
-          check_file '/features/programme/pages/dashboard/boot.js?v=team-photos-1' public/features/programme/pages/dashboard/boot.js
-          check_file '/features/programme/pages/dashboard/dashboard.js?v=team-photos-1' public/features/programme/pages/dashboard/dashboard.js
-          check_file '/features/programme/components/member_tools.js?v=team-photos-1' public/features/programme/components/member_tools.js
-          check_file '/utils/ui/coach_team_choices/coach_team_choices.js' public/utils/ui/coach_team_choices/coach_team_choices.js
-          check_file '/utils/ui/coach_team_choices/coach_team_choices.css' public/utils/ui/coach_team_choices/coach_team_choices.css
-          check_file '/assets/steady-coaches.webp' public/assets/steady-coaches.webp
-          check_file '/assets/steady-noona-coaches.webp' public/assets/steady-noona-coaches.webp
+          check_file '/dashboard?plan=diet' public/features/programme/pages/dashboard/index.html
+          check_file '/features/programme/pages/dashboard/boot.js?v=admin-calorie-1' public/features/programme/pages/dashboard/boot.js
+          check_file '/features/programme/pages/dashboard/dashboard.js?v=admin-calorie-1' public/features/programme/pages/dashboard/dashboard.js
+          check_file '/features/programme/programme_module.js?v=admin-calorie-1' public/features/programme/programme_module.js
+          check_file '/features/calorie_review/calorie_review_module.js?v=admin-calorie-1' public/features/calorie_review/calorie_review_module.js
+          check_file '/features/calorie_review/components/calorie_review.js?v=admin-calorie-1' public/features/calorie_review/components/calorie_review.js
+          check_file '/utils/steady_request.js?v=admin-calorie-1' public/utils/steady_request.js
