@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5d12905ee940e133b16a3519c8addc34c39a390d
+          ref: 42a2adcfcedfed62e62c3b4e33dc7ad746fc191d
           persist-credentials: false
       - name: Verify the coach route and JavaScript
         run: |
@@ -27,11 +27,11 @@ jobs:
           }
 
           check_file /coach public/features/coaches/pages/coach/index.html
-          check_file '/features/coaches/pages/coach/boot.js?v=coach-files-6' public/features/coaches/pages/coach/boot.js
-          check_file '/features/coaches/components/coach_dashboard.js?v=coach-files-6' public/features/coaches/components/coach_dashboard.js
+          check_file '/features/coaches/pages/coach/boot.js?v=coach-files-7' public/features/coaches/pages/coach/boot.js
+          check_file '/features/coaches/components/coach_dashboard.js?v=coach-files-7' public/features/coaches/components/coach_dashboard.js
           node --input-type=module --check < "$check_dir/asset"
-          check_file '/features/coach_media/coach_media_module.js?v=coach-files-6' public/features/coach_media/coach_media_module.js
+          check_file '/features/coach_media/coach_media_module.js?v=coach-files-7' public/features/coach_media/coach_media_module.js
           node --input-type=module --check < "$check_dir/asset"
-          check_file '/features/coach_media/infrastructure/media_repository.js?v=coach-files-6' public/features/coach_media/infrastructure/media_repository.js
+          check_file '/features/coach_media/infrastructure/media_repository.js?v=coach-files-7' public/features/coach_media/infrastructure/media_repository.js
           node --input-type=module --check < "$check_dir/asset"
-          check_file '/features/coach_media/application/profile_files.js?v=coach-files-6' public/features/coach_media/application/profile_files.js
+          check_file '/features/coach_media/application/profile_files.js?v=coach-files-7' public/features/coach_media/application/profile_files.js
