@@ -34,3 +34,13 @@ jobs:
           node --input-type=module --check < "$check_dir/asset"
           check_file '/features/coach_media/infrastructure/media_repository.js?v=coach-files-5' public/features/coach_media/infrastructure/media_repository.js
           node --input-type=module --check < "$check_dir/asset"
+      - name: Inspect browser download preflight responses
+        run: |
+          firebase="https://firebasestorage.googleapis.com/v0/b/steady-da7ef.firebasestorage.app/o/coaches%2Fpreflight-check%2Fready%2F00000000-0000-0000-0000-000000000000"
+          for endpoint in "$firebase" "$firebase?alt=media"; do
+            curl --silent --show-error --max-time 20 --output /dev/null --dump-header - \
+              --request OPTIONS --header 'Origin: https://steady-da7ef.web.app' \
+              --header 'Access-Control-Request-Method: GET' \
+              --header 'Access-Control-Request-Headers: authorization,x-firebase-storage-version' \
+              "$endpoint" | awk 'tolower($1) ~ /^(http\/|access-control-allow-)/ {print}'
+          done
