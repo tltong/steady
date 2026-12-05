@@ -2,9 +2,9 @@ import { jobCanRestart } from "../../utils/firebase/crud.js";
 import { requireAccount } from "../account/account_module.js";
 import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
-  deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob,
+  changeDraft, deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob,
   readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js?v=meal-photos-1";
+} from "./infrastructure/review_repository.js?v=review-draft-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -68,6 +68,24 @@ async function saveReviewDraft(uid, form, week, days) {
   return { draft };
 }
 
+async function saveSkippedMeal(uid, week, days, { meal, skipped, note, revision }) {
+  if (!mealNames.includes(meal) || typeof skipped !== "boolean" || typeof note !== "string" || note.length > 900) {
+    throw new Error("Check your meal selection and note.");
+  }
+  const nextRevision = crypto.randomUUID();
+  const { draft } = await changeDraft(uid, week, revision, current => {
+    const group = current?.meals[meal];
+    if (!group || !days.includes(current.day) || group.ids.length) {
+      throw new Error("Choose an eligible meal without photos.");
+    }
+    return {
+      ...current, revision: nextRevision,
+      meals: { ...current.meals, [meal]: { ...group, skipped, note: note.trim() } },
+    };
+  });
+  return { draft };
+}
+
 export async function calorieReview(calendar, body, editingDraft, { loadDiet, loadWeights }) {
   const account = await requireAccount();
   const uid = account.id;
@@ -83,7 +101,7 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     await deleteReview(uid, week, body.estimateId);
     return { review: null };
   }
-  if (!account.trainer && !editingDraft && body && body.action !== "estimate") {
+  if (!account.trainer && !editingDraft && body && !["estimate", "open-review", "skip-meal"].includes(body.action)) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(body.week) || body.week > week) throw new Error("Choose a saved calorie review.");
     const previous = await readReview(uid, body.week);
     if (!previous?.estimate) throw new Error("Estimate your meals first.");
@@ -102,13 +120,29 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     }
     return { review: await readReview(uid, body.week) };
   }
-  const diet = account.trainer || account.admin ? null : await loadDiet();
-  if (account.trainer || (!account.admin && diet?.state !== "active")) {
+  if (account.trainer) {
+    throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
+  }
+  const opening = !editingDraft && body?.action === "open-review";
+  const [diet, draftState] = await Promise.all([
+    account.admin ? null : loadDiet(uid),
+    opening ? Promise.all([readDraft(uid, week), readReview(uid, week), readReviewJob(uid, week)]) : null,
+  ]);
+  if (!account.admin && !diet) {
     throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
   }
   const days = account.admin ? calendar.days.filter(day => day <= calendar.today)
-    : diet.days.filter(day => day.editable).map(day => day.date);
+    : diet.days;
   if (editingDraft) return saveReviewDraft(uid, body, week, days);
+  if (body?.action === "skip-meal") return saveSkippedMeal(uid, week, days, body);
+  if (opening) {
+    const [draft, review, job] = draftState;
+    void pruneOldDrafts(uid, week).catch(() => undefined);
+    return {
+      days, available: true, review: review ?? null, draft: review?.estimate ? null : draft ?? null,
+      pending: !jobCanRestart(job) && ["queued", "running"].includes(job.state),
+    };
+  }
   if (body?.action === "estimate") {
     const current = await readDraft(uid, week);
     if (!current || current.revision !== body.revision || !days.includes(current.day)) {
@@ -133,4 +167,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=meal-photos-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=review-draft-1";

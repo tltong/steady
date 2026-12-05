@@ -232,7 +232,7 @@ export function calorieHistorySection(reviews, openCalorieReport) {
     result.append(el("summary", `${date} · ${kcal(estimate.calories)} estimated`));
     const comparison = currentCalorieComparison(savedComparison);
     if (comparison) result.append(el("p", comparisonLabel(comparison.status)),
-      el("p", "Estimated daily maintenance calories · " + kcal(comparison.maintenance)));
+      el("p", "Estimated daily required calorie intake · " + kcal(comparison.maintenance)));
     result.append(calorieReviewComments(estimate));
     card.append(result);
   }

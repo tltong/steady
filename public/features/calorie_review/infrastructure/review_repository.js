@@ -61,6 +61,19 @@ export async function observeEstimate(uid, week, receive, onError) {
   };
 }
 
+export function changeDraft(uid, week, priorRevision, update) {
+  return transact(async tx => {
+    const path = draftPath(uid, week);
+    const [current, job] = await Promise.all([tx.read(path), tx.read(jobPath(uid, week))]);
+    if ((current?.revision ?? null) !== priorRevision || (job && job.state !== "failed")) {
+      throw Object.assign(new Error("The draft changed or this week’s estimate is already under way."), { status: 409 });
+    }
+    const draft = update(current);
+    tx.set(path, draft);
+    return { current, draft };
+  });
+}
+
 export function saveDraft(uid, draft, priorRevision, photos) {
   const uploads = photos.map(({ id, file }) => ({ path: photoPath(uid, draft.week, id), file }));
   return (async () => {
@@ -68,15 +81,7 @@ export function saveDraft(uid, draft, priorRevision, photos) {
       const results = await Promise.allSettled(uploads.map(({ path, file }) => uploadFile(path, file)));
       const failed = results.find(result => result.status === "rejected");
       if (failed) throw failed.reason;
-      const previous = await transact(async tx => {
-        const path = draftPath(uid, draft.week);
-        const [current, job] = await Promise.all([tx.read(path), tx.read(jobPath(uid, draft.week))]);
-        if ((current?.revision ?? null) !== priorRevision || (job && job.state !== "failed")) {
-          throw new Error("The draft changed or this week’s estimate is already under way.");
-        }
-        tx.set(path, draft);
-        return current;
-      });
+      const { current: previous } = await changeDraft(uid, draft.week, priorRevision, () => draft);
       const retained = new Set(Object.values(draft.meals).flatMap(meal => meal.ids));
       const removed = previous ? Object.values(previous.meals).flatMap(meal => meal.ids).filter(id => !retained.has(id)) : [];
       await Promise.allSettled(removed.map(id => deleteFile(photoPath(uid, draft.week, id))));

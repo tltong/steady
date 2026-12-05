@@ -1,6 +1,6 @@
-import { currentCalorieComparison, draftPhoto, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=meal-photos-1";
+import { currentCalorieComparison, draftPhoto, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=review-draft-1";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=meal-photos-1";
+import { requestSteady } from "/utils/steady_request.js?v=review-draft-1";
 
 const meals = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"],
@@ -317,11 +317,11 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   function mealPage(index, preserveHeading) {
     step = index;
     const [meal, name] = meals[index];
-    const group = draft.groups[index];
+    let group = draft.groups[index];
     if (!preserveHeading) transition(name);
     else content.replaceChildren();
 
-    const savedNote = group.note ?? "";
+    let savedNote = group.note ?? "";
     const note = element("textarea", undefined, {
       id: "calorie-meal-note", maxLength: 900, rows: 3, value: savedNote,
       placeholder: "Portions, ingredients or drinks for this meal",
@@ -380,10 +380,20 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     const skipped = element("input", undefined, { type: "checkbox", checked: group.skipped, disabled: Boolean(group.ids.length) });
     const skipLabel = element("label", undefined, { className: "calorie-skip" });
     skipLabel.append(skipped, meal === "snacks" ? "No snacks or extra drinks" : "I skipped this meal");
-    skipped.addEventListener("change", () => {
+    skipped.addEventListener("change", async () => {
       const checked = skipped.checked;
+      picker.disabled = checked;
+      await run("Saving " + meal + "…", async () => {
+        const { draft: saved } = await requestReview({ action: "skip-meal", meal, skipped: checked,
+          note: note.value.trim(), revision: draft.revision });
+        useDraft(saved);
+        updateOpenButton();
+        group = draft.groups[index];
+        savedNote = group.note;
+      }, { recover: reloadAfterConflict });
       skipped.checked = group.skipped;
-      saveGroup({ ...group, skipped: checked }, { target: "input[type=checkbox]" });
+      picker.disabled = group.skipped || group.ids.length >= 3;
+      skipped.focus({ preventScroll: true });
     });
     leaveMeal = done => {
       if (note.value.trim() === savedNote) done();
@@ -524,10 +534,14 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
 
   function comparisonSection(comparison) {
     const section = element("section", undefined, { className: "calorie-total calorie-maintenance" });
-    section.append(element("h3", "Estimated daily maintenance calories"),
+    section.append(element("h3", "Estimated daily required calorie intake"),
       element("strong", kcal(comparison.maintenance)),
-      element("p", "A conservative estimate for maintaining your current weight. Weight-loss targets are separate.", { className: "field-hint" }),
       element("p", comparisonLabel(comparison.status) + " · " + kcal(Math.abs(comparison.difference))));
+    const projection = {
+      below: "Weight loss if the deficit continues",
+      above: "Weight gain if the surplus continues",
+    }[comparison.status];
+    if (projection) section.append(element("p", "Projection · " + projection));
     return section;
   }
 
@@ -593,7 +607,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
 
   function loadReview() {
     run("Opening your review…", async () => {
-      const data = await requestReview();
+      const data = await requestReview({ action: "open-review" });
       if (info && info.days[0] !== data.days[0]) step = "date";
       info = data;
       review = data.review;
