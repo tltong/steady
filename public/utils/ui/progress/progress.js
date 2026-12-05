@@ -1,5 +1,5 @@
 import { requestSteady } from "/utils/steady_request.js";
-import { calorieReviewComments, comparisonLabel, estimateRange, kcal } from "/features/calorie_review/calorie_review_module.js";
+import { calorieReviewComments, comparisonLabel, currentCalorieComparison, kcal } from "/features/calorie_review/calorie_review_module.js?v=meal-photos-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
 const weeksPerPage = 8;
@@ -203,28 +203,43 @@ function weightProgress(weeks, startingGrams) {
   return card;
 }
 
-export function calorieHistorySection(reviews) {
+export function calorieHistorySection(reviews, openCalorieReport) {
   const card = section("Weekly calorie review");
   if (!reviews.length) {
     card.append(el("p", "No calorie reviews in this period."));
     return card;
   }
-  for (const [index, { day, estimate, comparison }] of reviews.entries()) {
+  for (const [index, { week, day, estimate, comparison: savedComparison }] of reviews.entries()) {
     if (!estimate) continue;
+    const date = dateFormat.format(dateFrom(day));
+    if (openCalorieReport) {
+      const row = el("div", undefined, "progress-calorie-week progress-calorie-link");
+      const dayLabel = el("time", date);
+      dayLabel.dateTime = day;
+      dayLabel.id = "calorie-report-day-" + week;
+      const view = el("button", "View review results", "account-button");
+      view.type = "button";
+      view.setAttribute("aria-haspopup", "dialog");
+      view.setAttribute("aria-describedby", dayLabel.id);
+      view.addEventListener("click", () => openCalorieReport(week));
+      row.append(dayLabel, view);
+      card.append(row);
+      continue;
+    }
     const result = el("details");
     result.className = "progress-calorie-week";
     result.open = index === 0;
-    result.append(el("summary", `${dateFormat.format(dateFrom(day))} · ${kcal(estimate.calories)} estimated`),
-      el("p", "Estimated range · " + estimateRange(estimate)));
+    result.append(el("summary", `${date} · ${kcal(estimate.calories)} estimated`));
+    const comparison = currentCalorieComparison(savedComparison);
     if (comparison) result.append(el("p", comparisonLabel(comparison.status)),
-      el("p", "Estimated maintenance · " + kcal(comparison.maintenance) + " per day"));
+      el("p", "Estimated daily required calorie intake · " + kcal(comparison.maintenance)));
     result.append(calorieReviewComments(estimate));
     card.append(result);
   }
   return card;
 }
 
-export function weeklyProgress(container, endingWeek, { workoutCategoryInName = false } = {}) {
+export function weeklyProgress(container, endingWeek, { workoutCategoryInName = false, openCalorieReport } = {}) {
   const range = el("div", undefined, "progress-range");
   const dateLabel = el("p");
   dateLabel.id = "progress-dates";
@@ -261,7 +276,7 @@ export function weeklyProgress(container, endingWeek, { workoutCategoryInName = 
     ) : "";
     values.replaceChildren(trackProgress("diet", rows, starts.diet, today),
       trackProgress("exercise", rows, starts.exercise, today, workoutCategoryInName),
-      calorieHistorySection(rows.flatMap(row => row.calories ?? [])),
+      calorieHistorySection(rows.flatMap(row => row.calories ?? []), openCalorieReport),
       ...(withWeight ? [weightProgress(rows, startingGrams)] : []));
   }
 
@@ -277,11 +292,11 @@ export function weeklyProgress(container, endingWeek, { workoutCategoryInName = 
   };
 }
 
-export function progressPane(pane) {
+export function progressPane(pane, openCalorieReport) {
   const status = pane.querySelector('[role="status"]');
   const error = pane.querySelector('[role="alert"]');
   const timeline = pane.querySelector("#progress-timeline");
-  const renderWeeks = weeklyProgress(timeline);
+  const renderWeeks = weeklyProgress(timeline, undefined, { openCalorieReport });
   const celebration = pane.querySelector("#maintenance-celebration");
   const message = celebration.querySelector("#maintenance-message");
   let portrait = celebration.querySelector("img");

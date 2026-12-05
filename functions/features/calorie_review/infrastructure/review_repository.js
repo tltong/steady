@@ -27,7 +27,7 @@ async function saveEstimate(uid, week, job, draft, estimate) {
       tx.read(estimateQueue(uid, week)), tx.read(draftPath(uid, week)), tx.read(review(uid, week)),
     ]);
     if (current?.requestId !== job.requestId || current.state !== "running" || previous || currentDraft?.revision !== draft.revision) return false;
-    const record = { week, day: draft.day, estimate, finished: false, comparison: null };
+    const record = { week, day: draft.day, estimateId: job.requestId, estimate, finished: false, comparison: null };
     tx.set(review(uid, week), record);
     tx.set(summary(uid, week), summaryOf(record));
     tx.set(estimateQueue(uid, week), { ...current, state: "complete" });
@@ -43,7 +43,7 @@ async function finishReview(uid, week, requestId, details) {
   await transact(async tx => {
     const [job, current] = await Promise.all([tx.read(finishQueue(uid, week)), tx.read(review(uid, week))]);
     if (job?.requestId !== requestId || job.state !== "running" || !current?.estimate) throw new Error("Review unavailable.");
-    if (!current.finished) {
+    if (!current.finished || (details.comparison && current.comparison?.version !== details.comparison.version)) {
       const record = { ...current, ...details, finished: true };
       tx.set(review(uid, week), record);
       tx.set(summary(uid, week), summaryOf(record));

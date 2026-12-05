@@ -1,0 +1,34 @@
+.coach-team-choices { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.coach-team-choices legend { margin-bottom: 6px; font-weight: 700; }
+
+.coach-team-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 34rem;
+}
+
+.coach-team-options label {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 7px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: .92rem;
+  cursor: pointer;
+}
+
+.coach-team-options label:has(input:checked) { border-color: #4b573e; background: #eef0e7; }
+.coach-team-options img { display: block; width: 100%; height: auto; border-radius: 5px; }
+.coach-team-name { display: flex; align-items: center; gap: 6px; }
+
+.coach-team-options input[type="radio"] {
+  flex-shrink: 0;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: #3f5038;
+}

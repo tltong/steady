@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { estimateCalories, MealEstimateError } from "../functions/utils/llm/openai_util.js";
+import { calorieProfile, compareCalories } from "../functions/features/calorie_review/domain/calorie_profile.js";
+
+const fixturePhoto = new File(["fixture"], "meal.jpg", { type: "image/jpeg" });
+const meals = [
+  { meal: "breakfast", description: "Oats and fruit", calories: 350, low: 300, high: 420 },
+  { meal: "lunch", description: "Rice and vegetables", calories: 420, low: 380, high: 490 },
+  { meal: "dinner", description: "Curry and rice", calories: 560, low: 480, high: 650 },
+];
+const groups = [...meals.map(({ meal }) => ({ meal, photos: [fixturePhoto] })), { meal: "snacks", photos: [] }];
+
+function providerResponse(text) {
+  return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
+}
+
+test("a completed three-meal estimate accepts formatting differences without losing the totals", async t => {
+  const returned = [
+    { ...meals[0], meal: " Breakfast ", calories: " 350 ", description: "Oats and sliced fruit. ".repeat(20) },
+    meals[1], meals[2],
+  ];
+  const output = { meals: returned, calorieComment: "Estimated from the portions shown. ".repeat(20), nutritionComment: null,
+    nutritionRating: "good", nutritionSuggestion: "Add beans for variety." };
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const { text, input } = JSON.parse(options.body);
+    assert.match(input[0].content[0].text, /Leave out discussion of photo quality, uncertainty, and portion or serving sizes/);
+    assert.match(input[0].content[0].text, /nutrition comment must explain what earned the rating/i);
+    assert.match(input[0].content[0].text, /Name specific eating choices in the logged meals/i);
+    const schema = text.format.schema.properties.meals;
+    assert.equal(schema.minItems, 3);
+    assert.equal(schema.maxItems, 3);
+    assert.equal(schema.items.properties.calories.minimum, 0);
+    return providerResponse("```json\n" + JSON.stringify(output) + "\n```");
+  });
+  const estimate = await estimateCalories("fixture-key", groups);
+  assert.equal(estimate.calories, 1330);
+  assert.equal(estimate.low, 1160);
+  assert.equal(estimate.high, 1560);
+  assert.equal(estimate.meals[0].meal, "breakfast");
+  assert.ok(estimate.meals[0].description.length <= 240);
+  assert.ok(estimate.calorieComment.length <= 450);
+  assert.equal(estimate.nutritionComment, "");
+  assert.equal(estimate.nutritionRating, "good");
+  assert.equal(estimate.nutritionSuggestion, "Add beans for variety.");
+  assert.deepEqual(estimate.meals[3], { meal: "snacks", skipped: true });
+});
+
+const year = 2026;
+const completeProfile = { birthYear: 1996, height: 170, weight: 70, sex: "male", activity: "medium" };
+
+test("maintenance comparison requires all five details", () => {
+  const schema = calorieProfile(year);
+  for (const missing of Object.keys(completeProfile)) {
+    const partial = { ...completeProfile };
+    delete partial[missing];
+    assert.equal(schema.safeParse(partial).success, false, missing);
+  }
+  assert.equal(schema.safeParse({ ...completeProfile, birthYear: 2018 }).success, false);
+  assert.equal(schema.safeParse({ ...completeProfile, activity: "unknown" }).success, false);
+  assert.equal(schema.safeParse({ ...completeProfile, age: 30 }).success, false);
+  assert.ok(schema.safeParse(completeProfile).success);
+});
+
+test("all three activity levels use the displayed rounded maintenance for the comparison", () => {
+  const estimate = { calories: 2180, low: 1400, high: 2600 };
+  const expected = [
+    { activity: "low", maintenance: 1940, difference: 240, status: "above" },
+    { activity: "medium", maintenance: 2180, difference: 0, status: "near" },
+    { activity: "high", maintenance: 2430, difference: -250, status: "below" },
+  ];
+  for (const { activity, ...result } of expected) {
+    const comparison = compareCalories(estimate, { ...completeProfile, activity }, year);
+    assert.deepEqual(comparison, { version: 2, ...result });
+    assert.equal(comparison.difference, estimate.calories - comparison.maintenance);
+  }
+  const { birthYear, ...details } = completeProfile;
+  const legacy = calorieProfile(year).parse({ ...details, age: year - birthYear });
+  assert.deepEqual(compareCalories(estimate, legacy, year), compareCalories(estimate, completeProfile, year));
+  assert.deepEqual(estimate, { calories: 2180, low: 1400, high: 2600 });
+});
+
+test("invalid calorie values and duplicate meals still fail validation", async t => {
+  t.mock.method(console, "warn", () => {});
+  const cases = [
+    [{ ...meals[0], calories: "-350" }, meals[1], meals[2]],
+    [{ ...meals[0], low: 400 }, meals[1], meals[2]],
+    [meals[0], meals[1], meals[1]],
+  ];
+  const fetch = t.mock.method(globalThis, "fetch", async () => providerResponse(""));
+  for (const estimates of cases) {
+    fetch.mock.mockImplementation(async () => providerResponse(JSON.stringify({ meals: estimates })));
+    await assert.rejects(estimateCalories("fixture-key", groups), MealEstimateError);
+  }
+});

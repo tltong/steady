@@ -1,6 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
+import { coachTeamOptions } from "/utils/ui/coach_team_choices/coach_team_choices.js";
 
 const dateFormat = new Intl.DateTimeFormat("en-MY", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
@@ -28,14 +29,7 @@ function coachTeamCard(info, pane) {
   const card = panel("Steady coach team");
   const form = el("form", undefined, "trainer-form");
   const choices = el("fieldset", undefined, "coach-team-choices");
-  const options = el("div");
-  for (const [team, name] of [["oppa", "Oppa coaches"], ["noona", "Noona coaches"]]) {
-    const input = field(team, { type: "radio", name: "coachTeam", checked: team === info.coachTeam, required: true });
-    const option = el("label");
-    option.append(input, name);
-    options.append(option);
-  }
-  choices.append(el("legend", "Choose a team"), options);
+  choices.append(el("legend", "Choose a team"), coachTeamOptions(info.coachTeam));
   const save = saveButton("Save team");
   form.append(choices, save);
   form.addEventListener("submit", event => {

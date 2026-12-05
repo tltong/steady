@@ -1,7 +1,7 @@
 import { requireAccount } from "../account/account_module.js";
 import { readCoachLink } from "../coach_links/coach_links_module.js";
 import { planCalendar, programme } from "../programme/programme_module.js";
-import { messageFor } from "./domain/message.js";
+import { messageFor, withCoachTeamPhoto } from "./domain/message.js?v=coach-team-1";
 import { readMessages, updateMessage } from "./infrastructure/messages_repository.js";
 
 const kinds = new Set(["welcome", "diet", "exercise"]);
@@ -54,7 +54,11 @@ export async function coachMessages(method, params, input = {}) {
       .sort((a, b) => b.day.localeCompare(a.day) || b.receivedAt - a.receivedAt);
     const days = [...new Set(messages.map(row => row.day))];
     const page = new Set(days.slice(0, 20));
-    return { messages: messages.filter(row => page.has(row.day)), older: days.length > 20 ? days[19] : null };
+    return {
+      messages: messages.filter(row => page.has(row.day))
+        .map(row => ({ ...row, message: withCoachTeamPhoto(row.message, row.day, uid) })),
+      older: days.length > 20 ? days[19] : null,
+    };
   }
   if (method === "POST") {
     const { kind } = input;
@@ -78,5 +82,5 @@ export async function coachMessages(method, params, input = {}) {
 }
 
 export function loadCoachMessagesUI() {
-  return import("./components/coach_moments.js");
+  return import("./components/coach_moments.js?v=coach-team-1");
 }

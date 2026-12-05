@@ -54,3 +54,8 @@ export function jobCanRestart(job) {
   return !job || job.state === "failed" ||
     (job.state === "running" && job.startedAt <= Date.now() - 6 * 60_000);
 }
+
+export async function observeDocument(path, receive, onError) {
+  const { db, firestoreSdk: sdk } = await firebaseServices();
+  return sdk.onSnapshot(sdk.doc(db, path), snapshot => receive(snapshot.data()), onError);
+}

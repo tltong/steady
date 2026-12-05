@@ -1,8 +1,9 @@
-import { jobCanRestart, listDocuments, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js";
-import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js";
+import { jobCanRestart, listDocuments, observeDocument, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js?v=meal-photos-1";
+import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js?v=meal-photos-1";
 
 const root = uid => `calorieReviews/${uid}`;
 const reviewPath = (uid, week) => `${root(uid)}/weeks/${week}`;
+const summaryPath = (uid, week) => `${root(uid)}/summaries/${week}`;
 const jobPath = (uid, week) => `${root(uid)}/jobs/${week}`;
 const draftPath = (uid, week) => `${root(uid)}/drafts/${week}`;
 const profilePath = (uid, week) => `${root(uid)}/completion/${week}`;
@@ -13,22 +14,74 @@ export const readReviews = uid => listDocuments(`${root(uid)}/weeks`);
 export const readReview = (uid, week) => readDocument(reviewPath(uid, week));
 export const readDraft = (uid, week) => readDocument(draftPath(uid, week));
 export const readReviewJob = (uid, week) => readDocument(jobPath(uid, week));
-export const readDraftPhoto = (uid, week, id) => readFile(photoPath(uid, week, id));
+// Meal uploads are already limited to 600 KB by Storage rules.
+export const readDraftPhoto = (uid, week, id) => readFile(photoPath(uid, week, id), { withoutRange: true });
+
+export function deleteReview(uid, week, estimateId) {
+  return transact(async tx => {
+    const path = reviewPath(uid, week);
+    const current = await tx.read(path);
+    if (!current) return;
+    if ((current.estimateId ?? null) !== estimateId) {
+      throw Object.assign(new Error("This report changed. Reopen it before deleting."), { status: 409 });
+    }
+    tx.delete(path);
+    tx.delete(summaryPath(uid, week));
+    tx.delete(jobPath(uid, week));
+    tx.delete(profilePath(uid, week));
+  });
+}
+
+export async function observeEstimate(uid, week, receive, onError) {
+  let version = 0;
+  let expiry;
+  const stop = await observeDocument(jobPath(uid, week), async job => {
+    const request = ++version;
+    clearTimeout(expiry);
+    try {
+      if (!job || job.state === "complete") {
+        const review = await readReview(uid, week);
+        if (request === version) receive({ review });
+        return;
+      }
+      const pending = !jobCanRestart(job) && ["queued", "running"].includes(job.state);
+      receive({ pending, error: job.error });
+      if (pending && job.state === "running") {
+        expiry = setTimeout(() => receive({ error: "The estimate stopped responding. Your meal photos are saved. Try again." }),
+          Math.max(0, job.startedAt + 6 * 60_000 - Date.now()));
+      }
+    } catch (error) {
+      if (request === version) onError(error);
+    }
+  }, onError);
+  return () => {
+    version += 1;
+    clearTimeout(expiry);
+    stop();
+  };
+}
+
+export function changeDraft(uid, week, priorRevision, update) {
+  return transact(async tx => {
+    const path = draftPath(uid, week);
+    const [current, job] = await Promise.all([tx.read(path), tx.read(jobPath(uid, week))]);
+    if ((current?.revision ?? null) !== priorRevision || (job && job.state !== "failed")) {
+      throw Object.assign(new Error("The draft changed or this week’s estimate is already under way."), { status: 409 });
+    }
+    const draft = update(current);
+    tx.set(path, draft);
+    return { current, draft };
+  });
+}
 
 export function saveDraft(uid, draft, priorRevision, photos) {
   const uploads = photos.map(({ id, file }) => ({ path: photoPath(uid, draft.week, id), file }));
   return (async () => {
     try {
-      await Promise.all(uploads.map(({ path, file }) => uploadFile(path, file)));
-      const previous = await transact(async tx => {
-        const path = draftPath(uid, draft.week);
-        const [current, job] = await Promise.all([tx.read(path), tx.read(jobPath(uid, draft.week))]);
-        if ((current?.revision ?? null) !== priorRevision || (job && job.state !== "failed")) {
-          throw new Error("The draft changed or this week’s estimate is already under way.");
-        }
-        tx.set(path, draft);
-        return current;
-      });
+      const results = await Promise.allSettled(uploads.map(({ path, file }) => uploadFile(path, file)));
+      const failed = results.find(result => result.status === "rejected");
+      if (failed) throw failed.reason;
+      const { current: previous } = await changeDraft(uid, draft.week, priorRevision, () => draft);
       const retained = new Set(Object.values(draft.meals).flatMap(meal => meal.ids));
       const removed = previous ? Object.values(previous.meals).flatMap(meal => meal.ids).filter(id => !retained.has(id)) : [];
       await Promise.allSettled(removed.map(id => deleteFile(photoPath(uid, draft.week, id))));
@@ -39,12 +92,14 @@ export function saveDraft(uid, draft, priorRevision, photos) {
   })();
 }
 
-async function startJob(path, data) {
-  await transact(async tx => {
+async function startJob(path, data, compareSavedReview = false) {
+  const requestId = await transact(async tx => {
     const current = await tx.read(path);
-    if (jobCanRestart(current)) tx.set(path, data);
+    if (!jobCanRestart(current) && !(compareSavedReview && current.state === "complete")) return current.requestId;
+    tx.set(path, data);
+    return data.requestId;
   });
-  const result = await waitForDocument(path, job => ["complete", "failed"].includes(job?.state));
+  const result = await waitForDocument(path, job => job?.requestId === requestId && ["complete", "failed"].includes(job.state));
   if (result.state === "failed") throw new Error(result.error);
 }
 
@@ -53,7 +108,7 @@ export function estimateDraft(uid, week, day, revision, planRevision) {
 }
 
 export function finishEstimate(uid, week, profile) {
-  return startJob(profilePath(uid, week), { uid, week, profile, state: "queued", requestId: crypto.randomUUID() });
+  return startJob(profilePath(uid, week), { uid, week, profile, state: "queued", requestId: crypto.randomUUID() }, profile !== null);
 }
 
 export async function pruneOldDrafts(uid, week) {

@@ -1,12 +1,12 @@
 import { openAccountPage } from "/features/account/account_module.js";
-import { readCoachLink } from "/features/coach_links/coach_links_module.js";
 
 try {
   const account = await openAccountPage("dashboard");
   if (account) {
-    document.body.dataset.coachLinked = String(Boolean(await readCoachLink(account.id)));
+    document.body.dataset.admin = String(account.admin);
     document.querySelector("#edit-greeting-name").dataset.greetingName = account.greetingName;
-    await import("./dashboard.js");
+    const { initializeDashboard } = await import("./dashboard.js?v=nutrition-balance-1");
+    initializeDashboard(account.id);
   }
 } catch {
   const error = document.querySelector("#dashboard-error");

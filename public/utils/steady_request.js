@@ -1,11 +1,11 @@
 import { accountAction, getAccount } from "../features/account/account_module.js";
 import { adminLevels } from "../features/admin/admin_module.js";
-import { calorieReview } from "../features/calorie_review/calorie_review_module.js";
+import { calorieReview } from "../features/calorie_review/calorie_review_module.js?v=review-draft-1";
 import { readCoachLink } from "../features/coach_links/coach_links_module.js";
 import { changeCoachMedia } from "../features/coach_media/coach_media_module.js?v=coach-plans-1";
-import { coachMessages } from "../features/coach_messages/coach_messages_module.js";
+import { coachMessages } from "../features/coach_messages/coach_messages_module.js?v=coach-team-1";
 import { trainer } from "../features/coaches/coaches_module.js?v=coach-plans-1";
-import { planCalendar, programme, progress, weight, welcome } from "../features/programme/programme_module.js";
+import { calorieReviewDiet, datesOfWeek, planCalendar, programme, progress, weight, welcome } from "../features/programme/programme_module.js?v=review-draft-1";
 
 async function perform(path, method, body, query) {
   switch (path) {
@@ -22,10 +22,12 @@ async function perform(path, method, body, query) {
     case "/api/welcome": return welcome(body);
     case "/api/calorie-reviews":
     case "/api/calorie-reviews/draft": {
-      const calendar = planCalendar(new Date());
-      const plan = await programme("diet");
-      const weights = !body ? (await weight()).entries : [];
-      return calorieReview(plan, calendar, body, path.endsWith("/draft"), weights);
+      const now = new Date();
+      const calendar = planCalendar(now);
+      return calorieReview({ ...calendar, days: datesOfWeek(calendar.monday) }, body, path.endsWith("/draft"), {
+        loadDiet: uid => calorieReviewDiet(uid, now),
+        loadWeights: async () => (await weight()).entries,
+      });
     }
     case "/admin/levels": return adminLevels(query.get("type") === "exercise" ? "exercise" : "diet", body);
     default:

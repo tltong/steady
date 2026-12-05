@@ -1,4 +1,5 @@
 import { requestSteady } from "/utils/steady_request.js";
+import { coachTeamOptions } from "/utils/ui/coach_team_choices/coach_team_choices.js";
 const dialog = document.querySelector("#account-dialog");
 const accountButton = document.querySelector("#account-button");
 const dashboardLink = document.querySelector("#dashboard-link");
@@ -13,6 +14,7 @@ const accountError = document.querySelector("#account-error");
 const trainerSignup = document.querySelector("#trainer-signup");
 const trainerName = document.querySelector("#trainer-display-name");
 const coachChoice = document.querySelector("#account-coach-team");
+coachChoice.append(coachTeamOptions("oppa"));
 
 let creatingAccount = false;
 let busy = false;
