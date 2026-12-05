@@ -26,6 +26,8 @@ test("a completed three-meal estimate accepts formatting differences without los
   t.mock.method(globalThis, "fetch", async (_, options) => {
     const { text, input } = JSON.parse(options.body);
     assert.match(input[0].content[0].text, /Leave out discussion of photo quality, uncertainty, and portion or serving sizes/);
+    assert.match(input[0].content[0].text, /nutrition comment must explain what earned the rating/i);
+    assert.match(input[0].content[0].text, /Name specific eating choices in the logged meals/i);
     const schema = text.format.schema.properties.meals;
     assert.equal(schema.minItems, 3);
     assert.equal(schema.maxItems, 3);

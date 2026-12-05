@@ -1535,5 +1535,7 @@ main { flex: 1; }
 .progress-calorie-week summary { cursor: pointer; font-weight: 700; }
 .progress-calorie-week > p { margin-top: 5px; }
 .calorie-review-comments { display: grid; gap: 10px; margin-top: 6px; }
-.calorie-review-comments h3 { font: 700 .92rem/1.4 var(--sans); }
+.calorie-review-comments section { display: grid; gap: 4px; }
+.calorie-review-comments :is(h3, h4) { font: 700 .92rem/1.4 var(--sans); }
+.calorie-review-comments h4 { margin-top: 4px; }
 .calorie-review-comments p { overflow-wrap: anywhere; }

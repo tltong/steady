@@ -167,4 +167,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=review-draft-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=nutrition-balance-1";

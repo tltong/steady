@@ -3,11 +3,11 @@ import { readCoachLink } from "/features/coach_links/coach_links_module.js";
 import { requestSteady } from "/utils/steady_request.js";
 import { studentPane } from "../../components/member_tools.js?v=team-photos-1";
 import { progressPane } from "/utils/ui/progress/progress.js?v=review-draft-1";
-import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=review-draft-1";
+import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=nutrition-balance-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=member-panes-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
-import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js";
+import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=coach-team-1";
 
 const { coachHistoryPane, requestCoachMoment, startCoachMoments } = await loadCoachMessagesUI();
 const isAdmin = document.body.dataset.admin === "true";

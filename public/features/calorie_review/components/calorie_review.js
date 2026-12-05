@@ -1,4 +1,4 @@
-import { currentCalorieComparison, draftPhoto, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=review-draft-1";
+import { currentCalorieComparison, draftPhoto, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=nutrition-balance-1";
 import { planCalendar } from "/features/programme/programme_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=review-draft-1";
 
@@ -27,16 +27,27 @@ function element(tag, text, properties = {}) {
   return Object.assign(document.createElement(tag), text === undefined ? properties : { ...properties, textContent: text });
 }
 
+function reviewComment(text) {
+  return [...sentences.segment(text ?? "")].map(({ segment }) => segment)
+    .filter(sentence => !photoOrSizeCaveat.test(sentence)).join(" ").replace(/\s+/g, " ").trim();
+}
+
 export function calorieReviewComments(estimate) {
   const comments = element("div", undefined, { className: "calorie-review-comments" });
-  for (const [key, label] of [["calorieComment", "Calorie comment"], ["nutritionComment", "Nutrition comment"],
-    ["nutritionSuggestion", "One thing to try"]]) {
-    if (!estimate[key]) continue;
-    const text = key === "nutritionSuggestion" ? estimate[key] : [...sentences.segment(estimate[key])]
-      .map(({ segment }) => segment).filter(sentence => !photoOrSizeCaveat.test(sentence)).join(" ").replace(/\s+/g, " ").trim();
-    if (!text) continue;
+  const calories = reviewComment(estimate.calorieComment);
+  if (calories) {
     const section = element("section");
-    section.append(element("h3", label), element("p", text));
+    section.append(element("h3", "Calorie comment"), element("p", calories));
+    comments.append(section);
+  }
+  const rating = ratings[estimate.nutritionRating];
+  const nutrition = reviewComment(estimate.nutritionComment);
+  const suggestion = estimate.nutritionSuggestion?.trim();
+  if (rating || nutrition || suggestion) {
+    const section = element("section");
+    section.append(element("h3", rating ? "Nutrition balance · " + rating : "Nutrition balance"));
+    if (nutrition) section.append(element("p", nutrition));
+    if (suggestion) section.append(element("h4", "One thing to try"), element("p", suggestion));
     comments.append(section);
   }
   comments.hidden = !comments.childElementCount;
@@ -561,7 +572,6 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       if (meal.note) line.append(element("small", "Your note · " + meal.note));
       list.append(line);
     }
-    const rating = ratings[estimate.nutritionRating];
     const compare = button("Compare my calories", () => run("Loading your saved details…", async () => {
       const { profile } = await requestReview({ action: "profile", week: review.week });
       profilePage(profile);
@@ -569,7 +579,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     const canDelete = isAdmin && review.week === planCalendar(new Date()).monday;
     transition("Your food report", photo, element("p", formatDate(day), { className: "field-hint" }),
       intakeSummary(), comparison ? comparisonSection(comparison) : compare,
-      list, ...(rating ? [element("p", "Nutrition balance · " + rating)] : []), calorieReviewComments(estimate),
+      list, calorieReviewComments(estimate),
       actions(button("Done", () => dialog.close()),
         ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
         ...(canDelete ? [button("Delete review", confirmDelete)] : [])));

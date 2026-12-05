@@ -73,11 +73,12 @@ async function estimateCalories(apiKey, groups, legacyNote) {
                 "Briefly name the foods in each meal. If a group cannot reasonably be estimated, set its description to 'Unclear' and all three numbers to zero. " +
                 "Write two separate comments about the foods uploaded for the day, each one or two short sentences and under 450 characters. " +
                 "The calorie comment should name the foods that contributed most to the estimated calories. " +
-                "The nutrition comment should describe the balance and variety, such as sources of protein, fibre-rich foods, vegetables or fruit. " +
                 "Leave out discussion of photo quality, uncertainty, and portion or serving sizes from both comments. " +
                 "Rate the visible meal balance as good, medium or bad based on food variety and balance, independently of total calories. " +
                 "Use good for varied, balanced meals, medium for mixed or limited evidence, and bad only when the logged meals clearly show very limited balance. " +
-                "If there is a clear opportunity, give one practical way to add variety or balance in under 240 characters. Otherwise use an empty suggestion. " +
+                "The nutrition comment must explain what earned the rating. Name specific eating choices in the logged meals and say how they affected balance or variety. " +
+                "For good, explain what worked. For medium, describe a strength and a gap when both are present. For bad, explain the main gap plainly and kindly. " +
+                "Base the feedback on this logged day. If there is a clear opportunity, give one practical food choice that addresses the gap in under 240 characters. Otherwise use an empty suggestion. " +
                 "Keep feedback factual and neutral. Do not judge the person, infer deficiencies or health conditions, or recommend an intake target." },
     ];
     if (legacyNote)

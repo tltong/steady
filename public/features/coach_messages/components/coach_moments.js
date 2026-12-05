@@ -1,4 +1,4 @@
-import { requestSteady } from "/utils/steady_request.js";
+import { requestSteady } from "/utils/steady_request.js?v=coach-team-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
 const dialog = document.querySelector("#coach-moment");
