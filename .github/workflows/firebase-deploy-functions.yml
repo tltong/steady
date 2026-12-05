@@ -1,4 +1,4 @@
-name: Verify the live Steady calorie review
+name: Verify the live Steady coach messages and nutrition report
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
           ref: ${{ inputs.commit_sha }}
           persist-credentials: false
 
-      - name: Compare live calorie review files to the released commit
+      - name: Compare live coach message and nutrition files to the released commit
         env:
           EXPECTED_SHA: ${{ inputs.commit_sha }}
         run: |
@@ -36,13 +36,18 @@ jobs:
 
           check_file '/dashboard' public/features/programme/pages/dashboard/index.html
           check_file '/dashboard?plan=progress' public/features/programme/pages/dashboard/index.html
-          check_file '/features/programme/pages/dashboard/boot.js?v=review-draft-1' public/features/programme/pages/dashboard/boot.js
-          check_file '/features/programme/pages/dashboard/dashboard.js?v=review-draft-1' public/features/programme/pages/dashboard/dashboard.js
-          check_file '/features/calorie_review/calorie_review_module.js?v=review-draft-1' public/features/calorie_review/calorie_review_module.js
-          check_file '/features/calorie_review/components/calorie_review.js?v=review-draft-1' public/features/calorie_review/components/calorie_review.js
+          check_file '/features/programme/pages/dashboard/boot.js?v=nutrition-balance-1' public/features/programme/pages/dashboard/boot.js
+          check_file '/features/programme/pages/dashboard/dashboard.js?v=nutrition-balance-1' public/features/programme/pages/dashboard/dashboard.js
+          check_file '/features/calorie_review/calorie_review_module.js?v=nutrition-balance-1' public/features/calorie_review/calorie_review_module.js
+          check_file '/features/calorie_review/components/calorie_review.js?v=nutrition-balance-1' public/features/calorie_review/components/calorie_review.js
           check_file '/features/calorie_review/infrastructure/review_repository.js?v=review-draft-1' public/features/calorie_review/infrastructure/review_repository.js
           check_file '/utils/ui/progress/progress.js?v=review-draft-1' public/utils/ui/progress/progress.js
-          check_file '/utils/ui/programme_styles/styles.css?v=review-draft-1' public/utils/ui/programme_styles/styles.css
+          check_file '/utils/ui/programme_styles/styles.css?v=nutrition-balance-1' public/utils/ui/programme_styles/styles.css
           check_file '/utils/firebase/storage.js?v=meal-photos-1' public/utils/firebase/storage.js
           check_file '/utils/steady_request.js?v=review-draft-1' public/utils/steady_request.js
           check_file '/features/programme/programme_module.js?v=review-draft-1' public/features/programme/programme_module.js
+          check_file '/utils/steady_request.js?v=coach-team-1' public/utils/steady_request.js
+          check_file '/features/coach_messages/coach_messages_module.js?v=coach-team-1' public/features/coach_messages/coach_messages_module.js
+          check_file '/features/coach_messages/components/coach_moments.js?v=coach-team-1' public/features/coach_messages/components/coach_moments.js
+          check_file '/features/coach_messages/domain/message.js?v=coach-team-1' public/features/coach_messages/domain/message.js
+          check_file '/features/coach_messages/config/content.json?v=coach-team-1' public/features/coach_messages/config/content.json
