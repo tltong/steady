@@ -1,6 +1,6 @@
-import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=report-photos-1";
+import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=invalid-meals-1";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=report-photos-1";
+import { requestSteady } from "/utils/steady_request.js?v=invalid-meals-1";
 
 const meals = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"],
@@ -490,8 +490,10 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
 
   function intakeSummary() {
     const summary = element("div", undefined, { className: "calorie-total" });
-    summary.append(element("strong", kcal(review.estimate.calories)),
-      element("span", "Estimated daily calorie intake"));
+    const { calories, coverage } = review.estimate;
+    if (coverage === "none") summary.append(element("strong", "No calorie estimate available"));
+    else summary.append(element("strong", kcal(calories)),
+      element("span", coverage === "partial" ? "Estimated calories for valid meals only" : "Estimated daily calorie intake"));
     return summary;
   }
 
@@ -559,6 +561,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   function resultPage() {
     const { estimate, day, week, estimateId, hasMealPhotos } = review;
     const comparison = currentCalorieComparison(review.comparison);
+    const thisWeek = week === planCalendar(new Date()).monday;
     const noona = document.body.dataset.coachTeam === "noona";
     const photo = element("img", undefined, {
       className: "calorie-report-coach", src: noona ? "/assets/noona-diet-ready.webp" : "/assets/steady-diet-coach-ready.webp",
@@ -568,9 +571,12 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     const mealRows = new Map();
     for (const meal of estimate.meals) {
       const line = element("li");
-      line.append(element("strong", mealLabels[meal.meal] + " · " + (meal.skipped ? "Skipped" : kcal(meal.calories))));
+      const result = meal.skipped ? "Skipped" : meal.invalid ? "Invalid evaluation" : kcal(meal.calories);
+      line.append(element("strong", mealLabels[meal.meal] + " · " + result, {
+        className: meal.invalid ? "calorie-meal-invalid" : "",
+      }));
       if (!meal.skipped) {
-        line.append(element("small", meal.description));
+        line.append(element("small", meal.invalid ? "No usable food or drink was identified for this meal." : meal.description));
         mealRows.set(meal.meal, line);
       }
       if (meal.note) line.append(element("small", "Your note · " + meal.note));
@@ -611,10 +617,11 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       const { profile } = await requestReview({ action: "profile", week: review.week });
       profilePage(profile);
     }));
-    const canDelete = isAdmin && review.week === planCalendar(new Date()).monday;
+    const canDelete = isAdmin && thisWeek && !estimate.coverage;
     transition("Your food report", photo, element("p", formatDate(day), { className: "field-hint" }),
-      intakeSummary(), comparison ? comparisonSection(comparison) : compare,
+      intakeSummary(), ...(estimate.coverage ? [] : [comparison ? comparisonSection(comparison) : compare]),
       list, ...(hasMealPhotos ? [photos] : []), calorieReviewComments(estimate),
+      ...(estimate.coverage && thisWeek ? [element("p", "This week’s review is complete. You can run a new review next week.", { className: "field-hint" })] : []),
       actions(button("Done", () => dialog.close()),
         ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
         ...(canDelete ? [button("Delete review", confirmDelete)] : [])));

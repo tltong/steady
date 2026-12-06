@@ -4,7 +4,7 @@ import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
   changeDraft, deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReportPhotos, readReview, readReviewJob,
   readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js?v=report-photos-1";
+} from "./infrastructure/review_repository.js?v=invalid-meals-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -124,6 +124,7 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     if (body.profile !== null && (!body.profile || typeof body.profile !== "object" || Array.isArray(body.profile))) {
       throw new Error("Enter your birth year, height, weight, sex and activity level to compare your calories.");
     }
+    if (body.profile !== null && previous.estimate.coverage) throw new Error("A calorie comparison needs a complete meal estimate.");
     if (!currentCalorieComparison(previous.comparison) && (!previous.finished || body.profile !== null)) {
       await finishEstimate(uid, body.week, body.profile);
     }
@@ -153,7 +154,8 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     };
   }
   if (body?.action === "estimate") {
-    const current = await readDraft(uid, week);
+    const [current, review] = await Promise.all([readDraft(uid, week), readReview(uid, week)]);
+    if (review?.estimate) return { review };
     if (!current || current.revision !== body.revision || !days.includes(current.day)) {
       throw new Error("The draft changed. Reopen the review and try again.");
     }
@@ -176,4 +178,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=report-photos-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=invalid-meals-1";

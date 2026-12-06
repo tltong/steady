@@ -18,8 +18,8 @@ const readPhoto = (uid, week, id) => readFile(photoPath(uid, week, id), 600_000)
 const allowEstimate = uid => takeQuota(`${root(uid)}/limits/estimate`, 6);
 
 function summaryOf({ week, day, estimate, comparison }) {
-  const { calories, low, high, calorieComment, nutritionComment } = estimate;
-  return { week, day, estimate: { calories, low, high, calorieComment, nutritionComment }, comparison };
+  const { calories, low, high, calorieComment, nutritionComment, coverage } = estimate;
+  return { week, day, estimate: { calories, low, high, calorieComment, nutritionComment, ...(coverage ? { coverage } : {}) }, comparison };
 }
 
 async function saveEstimate(uid, week, job, draft, estimate, mealPhotos) {
@@ -29,7 +29,8 @@ async function saveEstimate(uid, week, job, draft, estimate, mealPhotos) {
       tx.read(estimateQueue(uid, week)), tx.read(draftPath(uid, week)), tx.read(review(uid, week)),
     ]);
     if (current?.requestId !== job.requestId || current.state !== "running" || previous || currentDraft?.revision !== draft.revision) return false;
-    const record = { week, day: draft.day, estimateId: job.requestId, estimate, hasMealPhotos, finished: false, comparison: null };
+    const record = { week, day: draft.day, estimateId: job.requestId, estimate, hasMealPhotos,
+      finished: Boolean(estimate.coverage), comparison: null };
     tx.set(review(uid, week), record);
     tx.set(summary(uid, week), summaryOf(record));
     if (hasMealPhotos) tx.set(reportPhotos(uid, week), { estimateId: job.requestId, meals: mealPhotos });

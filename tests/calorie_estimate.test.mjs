@@ -49,6 +49,31 @@ test("a completed three-meal estimate accepts formatting differences without los
   assert.deepEqual(estimate.meals[3], { meal: "snacks", skipped: true });
 });
 
+test("invalid meals are saved separately from skipped meals and excluded from calorie totals", async t => {
+  const invalid = { ...meals[0], status: "invalid", description: "No food" };
+  const water = { ...meals[2], status: "estimated", description: "Water", calories: 0, low: 0, high: 0 };
+  const unclear = { ...meals[1], description: "Unclear" };
+  let returnedMeals = [invalid, meals[1], water];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const { text } = JSON.parse(options.body);
+    assert.ok(text.format.schema.properties.meals.items.required.includes("status"));
+    return providerResponse(JSON.stringify({ meals: returnedMeals, nutritionRating: "good", nutritionComment: "Vegetables add variety." }));
+  });
+  const partial = await estimateCalories("fixture-key", groups);
+  assert.equal(partial.coverage, "partial");
+  assert.deepEqual([partial.calories, partial.low, partial.high], [420, 380, 490]);
+  assert.deepEqual(partial.meals[0], { meal: "breakfast", invalid: true });
+  assert.deepEqual(partial.meals[2], { meal: "dinner", description: "Water", calories: 0, low: 0, high: 0 });
+  assert.deepEqual(partial.meals[3], { meal: "snacks", skipped: true });
+
+  returnedMeals = [invalid, unclear, { ...water, status: "invalid" }];
+  const none = await estimateCalories("fixture-key", groups);
+  assert.equal(none.coverage, "none");
+  assert.deepEqual(none.meals.slice(0, 3), meals.map(({ meal }) => ({ meal, invalid: true })));
+  assert.equal(none.nutritionRating, undefined);
+  assert.equal(none.nutritionComment, "");
+});
+
 test("meal photo previews are bounded WebP images grouped in upload order", async t => {
   const invalid = new File(["invalid"], "photo.webp", { type: "image/webp" });
   const assets = new URL("../public/assets/", import.meta.url);

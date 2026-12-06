@@ -95,6 +95,7 @@ const finishMealReview = onDocumentWritten({
       await finishReview(uid, week, job.requestId, {});
       return;
     }
+    if (review.estimate.coverage) throw new MealEstimateError("A calorie comparison needs a complete meal estimate.");
     const year = Number(review.day.slice(0, 4));
     const parsed = calorieProfile(year).safeParse(job.profile);
     if (!parsed.success) throw new MealEstimateError("Enter your birth year, height, weight, sex and activity level to compare your calories.");

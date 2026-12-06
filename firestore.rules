@@ -294,7 +294,8 @@ service cloud.firestore {
 
     function removingOwnCalorieReview(uid, week) {
       let review = /databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week);
-      return admin() && member(uid) && date(week) && exists(review) && !existsAfter(review);
+      return admin() && member(uid) && date(week) && exists(review) &&
+        get(review).data.estimate.get('coverage', null) == null && !existsAfter(review);
     }
 
     match /calorieReviews/{uid}/jobs/{week} {
@@ -305,6 +306,7 @@ service cloud.firestore {
         tokenId(request.resource.data.revision) &&
         (tokenId(request.resource.data.planRevision) || (admin() && request.resource.data.planRevision == null)) &&
         request.resource.data.keys().hasOnly(['uid', 'week', 'day', 'revision', 'planRevision', 'requestId', 'state']) &&
+        !exists(/databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week)) &&
         get(/databases/$(db)/documents/calorieReviews/$(uid)/drafts/$(week)).data.revision == request.resource.data.revision;
     }
 

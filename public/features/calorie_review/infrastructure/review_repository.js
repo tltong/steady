@@ -27,6 +27,9 @@ export function deleteReview(uid, week, estimateId) {
     if ((current.estimateId ?? null) !== estimateId) {
       throw Object.assign(new Error("This report changed. Reopen it before deleting."), { status: 409 });
     }
+    if (current.estimate?.coverage) {
+      throw Object.assign(new Error("This week’s review is complete. You can run a new review next week."), { status: 409 });
+    }
     tx.delete(path);
     tx.delete(summaryPath(uid, week));
     tx.delete(jobPath(uid, week));

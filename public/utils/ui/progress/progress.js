@@ -229,8 +229,10 @@ export function calorieHistorySection(reviews, openCalorieReport) {
     const result = el("details");
     result.className = "progress-calorie-week";
     result.open = index === 0;
-    result.append(el("summary", `${date} · ${kcal(estimate.calories)} estimated`));
-    const comparison = currentCalorieComparison(savedComparison);
+    const total = estimate.coverage === "none" ? "No calorie estimate" : `${kcal(estimate.calories)} estimated`;
+    const coverage = estimate.coverage === "partial" ? " from valid meals only" : "";
+    result.append(el("summary", `${date} · ${total}${coverage}`));
+    const comparison = estimate.coverage ? null : currentCalorieComparison(savedComparison);
     if (comparison) result.append(el("p", comparisonLabel(comparison.status)),
       el("p", "Estimated daily required calorie intake · " + kcal(comparison.maintenance)));
     result.append(calorieReviewComments(estimate));
