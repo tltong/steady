@@ -61,7 +61,6 @@ const estimateMealPhotos = onDocumentWritten({
   timeoutSeconds: 120,
   memory: "512MiB",
   maxInstances: 4,
-  retry: true,
 }, async event => {
   const { uid, week } = event.params;
   const previous = event.data?.before.data();
