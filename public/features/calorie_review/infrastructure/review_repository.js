@@ -4,6 +4,7 @@ import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storag
 const root = uid => `calorieReviews/${uid}`;
 const reviewPath = (uid, week) => `${root(uid)}/weeks/${week}`;
 const summaryPath = (uid, week) => `${root(uid)}/summaries/${week}`;
+const reportPhotosPath = (uid, week) => `${root(uid)}/reportPhotos/${week}`;
 const jobPath = (uid, week) => `${root(uid)}/jobs/${week}`;
 const draftPath = (uid, week) => `${root(uid)}/drafts/${week}`;
 const profilePath = (uid, week) => `${root(uid)}/completion/${week}`;
@@ -12,6 +13,7 @@ const photoPath = (uid, week, id) => `mealDrafts/${uid}/${week}/${id}`;
 export const readSummaries = uid => listDocuments(`${root(uid)}/summaries`);
 export const readReviews = uid => listDocuments(`${root(uid)}/weeks`);
 export const readReview = (uid, week) => readDocument(reviewPath(uid, week));
+export const readReportPhotos = (uid, week) => readDocument(reportPhotosPath(uid, week));
 export const readDraft = (uid, week) => readDocument(draftPath(uid, week));
 export const readReviewJob = (uid, week) => readDocument(jobPath(uid, week));
 // Meal uploads are already limited to 600 KB by Storage rules.
@@ -29,6 +31,7 @@ export function deleteReview(uid, week, estimateId) {
     tx.delete(summaryPath(uid, week));
     tx.delete(jobPath(uid, week));
     tx.delete(profilePath(uid, week));
+    if (current.hasMealPhotos) tx.delete(reportPhotosPath(uid, week));
   });
 }
 

@@ -1,6 +1,6 @@
-import { currentCalorieComparison, draftPhoto, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=nutrition-balance-1";
+import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=report-photos-1";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=review-draft-1";
+import { requestSteady } from "/utils/steady_request.js?v=report-photos-1";
 
 const meals = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"],
@@ -557,7 +557,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   }
 
   function resultPage() {
-    const { estimate, day } = review;
+    const { estimate, day, week, estimateId, hasMealPhotos } = review;
     const comparison = currentCalorieComparison(review.comparison);
     const noona = document.body.dataset.coachTeam === "noona";
     const photo = element("img", undefined, {
@@ -565,12 +565,47 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       alt: noona ? "Noona diet coach" : "Oppa diet coach", width: 600, height: 400, decoding: "async",
     });
     const list = element("ul", undefined, { className: "calorie-results" });
+    const mealRows = new Map();
     for (const meal of estimate.meals) {
       const line = element("li");
       line.append(element("strong", mealLabels[meal.meal] + " · " + (meal.skipped ? "Skipped" : kcal(meal.calories))));
-      if (!meal.skipped) line.append(element("small", meal.description));
+      if (!meal.skipped) {
+        line.append(element("small", meal.description));
+        mealRows.set(meal.meal, line);
+      }
       if (meal.note) line.append(element("small", "Your note · " + meal.note));
       list.append(line);
+    }
+    const photos = element("div");
+    const message = element("p", undefined, { className: "field-hint" });
+    message.setAttribute("role", "status");
+    const retry = button("Retry meal photos", loadPhotos);
+    photos.append(message, retry);
+
+    async function loadPhotos() {
+      retry.hidden = true;
+      message.textContent = "Loading meal photos…";
+      try {
+        const saved = await mealReviewPhotos(week, estimateId);
+        if (!photos.isConnected || !dialog.open) return;
+        for (const [meal, row] of mealRows) {
+          const images = saved[meal];
+          if (!images?.length) continue;
+          const gallery = element("ul", undefined, { className: "calorie-photo-list calorie-report-photos" });
+          for (const [index, image] of images.entries()) {
+            const item = element("li");
+            item.append(element("img", undefined, {
+              src: "data:image/webp;base64," + image, alt: `${mealLabels[meal]} photo ${index + 1}`, decoding: "async", loading: "lazy",
+            }));
+            gallery.append(item);
+          }
+          row.append(gallery);
+        }
+        photos.remove();
+      } catch {
+        message.textContent = "Couldn’t load the meal photos.";
+        retry.hidden = false;
+      }
     }
     const compare = button("Compare my calories", () => run("Loading your saved details…", async () => {
       const { profile } = await requestReview({ action: "profile", week: review.week });
@@ -579,10 +614,11 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     const canDelete = isAdmin && review.week === planCalendar(new Date()).monday;
     transition("Your food report", photo, element("p", formatDate(day), { className: "field-hint" }),
       intakeSummary(), comparison ? comparisonSection(comparison) : compare,
-      list, calorieReviewComments(estimate),
+      list, ...(hasMealPhotos ? [photos] : []), calorieReviewComments(estimate),
       actions(button("Done", () => dialog.close()),
         ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
         ...(canDelete ? [button("Delete review", confirmDelete)] : [])));
+    if (hasMealPhotos) void loadPhotos();
   }
 
   function confirmDelete() {
@@ -599,7 +635,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       if (fromProgress) openDiet();
     }));
     transition("Delete this calorie review?",
-      element("p", "The saved report and its comparison for " + formatDate(day) +
+      element("p", "The saved report, its meal photos and its comparison for " + formatDate(day) +
         " will be removed. Add meal photos again to create a new estimate for this week."),
       actions(button("Cancel", resultPage), remove));
   }

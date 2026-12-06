@@ -6,6 +6,7 @@ const { runJob } = require("../../utils/firebase/job.js");
 const { estimateCalories, MealEstimateError, openAiKey } = require("../../utils/llm/llm_utils.js");
 const { calorieProfile, compareCalories, comparisonVersion } = require("./domain/calorie_profile.js");
 const { firstBytesMatch, meals, validDraft } = require("./domain/photos.js");
+const { prepareMealPhotoPreviews } = require("./infrastructure/meal_photo_previews.js");
 const {
   estimateQueue, finishQueue, readDraft, readPhoto, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews,
 } = require("./infrastructure/review_repository.js");
@@ -75,8 +76,10 @@ const estimateMealPhotos = onDocumentWritten({
       throw new MealEstimateError("This review is no longer current. Reopen the weekly review and check the date and meals.");
     }
     if (!await allowEstimate(uid)) throw new MealEstimateError("Too many estimates. Try again in a few minutes.");
-    const estimate = await estimateCalories(await loadGroups(uid, week, draft), draft.note);
-    await saveEstimate(uid, week, job, draft, estimate);
+    const groups = await loadGroups(uid, week, draft);
+    const estimate = await estimateCalories(groups, draft.note);
+    const mealPhotos = await prepareMealPhotoPreviews(groups);
+    await saveEstimate(uid, week, job, draft, estimate, mealPhotos);
   }, error => error instanceof MealEstimateError ? error.message : "The photos couldn’t be estimated right now. Please try again.");
 });
 

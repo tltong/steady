@@ -2,9 +2,9 @@ import { jobCanRestart } from "../../utils/firebase/crud.js";
 import { requireAccount } from "../account/account_module.js";
 import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
-  changeDraft, deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReview, readReviewJob,
+  changeDraft, deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReportPhotos, readReview, readReviewJob,
   readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js?v=review-draft-1";
+} from "./infrastructure/review_repository.js?v=report-photos-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -29,6 +29,15 @@ function savedComparisonProfile(reviews, weights) {
 export async function draftPhoto(id, week) {
   const account = await requireAccount();
   return readDraftPhoto(account.id, week, id);
+}
+
+export async function mealReviewPhotos(week, estimateId) {
+  const account = await requireAccount();
+  if (account.trainer || !/^\d{4}-\d{2}-\d{2}$/.test(week) || typeof estimateId !== "string") {
+    throw new Error("Couldn’t open your meal photos.");
+  }
+  const photos = await readReportPhotos(account.id, week);
+  return photos?.estimateId === estimateId ? photos.meals : {};
 }
 
 async function saveReviewDraft(uid, form, week, days) {
@@ -167,4 +176,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=nutrition-balance-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=report-photos-1";

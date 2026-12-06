@@ -1520,7 +1520,9 @@ main { flex: 1; }
 }
 .calorie-photo-list button { margin-top: 5px; max-width: 100%; padding-inline: 4px; }
 .calorie-summary li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.calorie-summary li, .calorie-results li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.calorie-summary li, .calorie-results > li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.calorie-report-photos { margin: 8px 0 4px; }
+.calorie-report-photos img { object-fit: contain; background: #f2eee7; }
 .calorie-results small, .calorie-total span { display: block; color: var(--muted); }
 .calorie-total { padding: 12px; border-radius: 8px; background: #e8ecdf; }
 .calorie-total strong { display: block; font-size: 1.4rem; }

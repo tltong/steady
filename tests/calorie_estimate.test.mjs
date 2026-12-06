@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { estimateCalories, MealEstimateError } from "../functions/utils/llm/openai_util.js";
 import { calorieProfile, compareCalories } from "../functions/features/calorie_review/domain/calorie_profile.js";
+import { prepareMealPhotoPreviews } from "../functions/features/calorie_review/infrastructure/meal_photo_previews.js";
 
 const fixturePhoto = new File(["fixture"], "meal.jpg", { type: "image/jpeg" });
 const meals = [
@@ -45,6 +47,30 @@ test("a completed three-meal estimate accepts formatting differences without los
   assert.equal(estimate.nutritionRating, "good");
   assert.equal(estimate.nutritionSuggestion, "Add beans for variety.");
   assert.deepEqual(estimate.meals[3], { meal: "snacks", skipped: true });
+});
+
+test("meal photo previews are bounded WebP images grouped in upload order", async t => {
+  const invalid = new File(["invalid"], "photo.webp", { type: "image/webp" });
+  const assets = new URL("../public/assets/", import.meta.url);
+  const [toast, oats] = await Promise.all(["avocado-toast", "microwave-oats"].map(async name => {
+    return new File([await readFile(new URL(`gourmet-${name}-serve.webp`, assets))], `${name}.webp`, { type: "image/webp" });
+  }));
+  const warn = t.mock.method(console, "warn", () => {});
+  const previews = await prepareMealPhotoPreviews([
+    { meal: "breakfast", photos: [toast, invalid, oats] },
+    { meal: "lunch", photos: [oats] },
+    { meal: "snacks", photos: [] },
+  ]);
+  assert.deepEqual(Object.keys(previews), ["breakfast", "lunch"]);
+  assert.equal(previews.breakfast.length, 2);
+  assert.notEqual(previews.breakfast[0], previews.breakfast[1]);
+  assert.deepEqual(previews.lunch, [previews.breakfast[1]]);
+  assert.equal(warn.mock.callCount(), 1);
+  for (const encoded of previews.breakfast) {
+    const image = Buffer.from(encoded, "base64");
+    assert.equal(image.toString("ascii", 8, 12), "WEBP");
+    assert.ok(image.length <= 40_000);
+  }
 });
 
 const year = 2026;

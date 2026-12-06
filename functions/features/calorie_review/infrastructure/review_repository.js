@@ -5,6 +5,7 @@ const { takeQuota } = require("../../../utils/firebase/job.js");
 const root = uid => `calorieReviews/${uid}`;
 const review = (uid, week) => `${root(uid)}/weeks/${week}`;
 const summary = (uid, week) => `${root(uid)}/summaries/${week}`;
+const reportPhotos = (uid, week) => `${root(uid)}/reportPhotos/${week}`;
 const estimateQueue = (uid, week) => `${root(uid)}/jobs/${week}`;
 const finishQueue = (uid, week) => `${root(uid)}/completion/${week}`;
 const draftPath = (uid, week) => `${root(uid)}/drafts/${week}`;
@@ -21,15 +22,17 @@ function summaryOf({ week, day, estimate, comparison }) {
   return { week, day, estimate: { calories, low, high, calorieComment, nutritionComment }, comparison };
 }
 
-async function saveEstimate(uid, week, job, draft, estimate) {
+async function saveEstimate(uid, week, job, draft, estimate, mealPhotos) {
+  const hasMealPhotos = Object.keys(mealPhotos).length > 0;
   const saved = await transact(async tx => {
     const [current, currentDraft, previous] = await Promise.all([
       tx.read(estimateQueue(uid, week)), tx.read(draftPath(uid, week)), tx.read(review(uid, week)),
     ]);
     if (current?.requestId !== job.requestId || current.state !== "running" || previous || currentDraft?.revision !== draft.revision) return false;
-    const record = { week, day: draft.day, estimateId: job.requestId, estimate, finished: false, comparison: null };
+    const record = { week, day: draft.day, estimateId: job.requestId, estimate, hasMealPhotos, finished: false, comparison: null };
     tx.set(review(uid, week), record);
     tx.set(summary(uid, week), summaryOf(record));
+    if (hasMealPhotos) tx.set(reportPhotos(uid, week), { estimateId: job.requestId, meals: mealPhotos });
     tx.set(estimateQueue(uid, week), { ...current, state: "complete" });
     tx.delete(draftPath(uid, week));
     return true;

@@ -338,7 +338,12 @@ service cloud.firestore {
       allow delete: if removingOwnCalorieReview(uid, week) &&
         !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/summaries/$(week)) &&
         !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/jobs/$(week)) &&
-        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/completion/$(week));
+        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/completion/$(week)) &&
+        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/reportPhotos/$(week));
+    }
+    match /calorieReviews/{uid}/reportPhotos/{week} {
+      allow get: if own(uid);
+      allow delete: if removingOwnCalorieReview(uid, week);
     }
     match /calorieReviews/{uid}/summaries/{week} {
       allow read: if canReadMember(uid);
