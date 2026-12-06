@@ -3,7 +3,7 @@ import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=coach-pl
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
 import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-delete-1";
 import { coachDashboard } from "/features/coaches/coaches_module.js?v=coach-tabs-1";
-import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=invalid-meals-1";
+import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=meal-review-details-1";
 
 const outlet = document.querySelector("#trainer-content");
 const nav = document.querySelector("#trainer-nav");

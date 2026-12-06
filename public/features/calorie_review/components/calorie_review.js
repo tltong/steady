@@ -1,6 +1,6 @@
-import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=invalid-meals-1";
+import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=meal-review-details-1";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=invalid-meals-1";
+import { requestSteady } from "/utils/steady_request.js?v=meal-review-details-1";
 
 const meals = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"],
@@ -19,6 +19,11 @@ const outcomes = {
   near: "At estimated maintenance",
 };
 const ratings = { good: "Good", medium: "Medium", bad: "Bad" };
+const ratingExplanations = {
+  good: "This rating reflects a varied, balanced mix of foods across the meals reviewed.",
+  medium: "This rating reflects some balanced choices, with room for more variety across the meals reviewed.",
+  bad: "This rating reflects very limited variety or balance across the meals reviewed.",
+};
 export const comparisonLabel = status => outcomes[status] ?? "";
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const photoOrSizeCaveat = /\b(?:uncertain\w*|unclear|unknown|portions?|(?:serving|food) sizes?|limited (?:evidence|visibility|information)|(?:cannot|can’t|can't|hard to|difficult to) (?:see|tell|judge|know|determine|estimate))\b/i;
@@ -41,13 +46,19 @@ export function calorieReviewComments(estimate) {
     comments.append(section);
   }
   const rating = ratings[estimate.nutritionRating];
-  const nutrition = reviewComment(estimate.nutritionComment);
-  const suggestion = estimate.nutritionSuggestion?.trim();
-  if (rating || nutrition || suggestion) {
+  const nutrition = reviewComment(estimate.nutritionComment) || ratingExplanations[estimate.nutritionRating];
+  const suggestion = estimate.nutritionSuggestion?.trim() || (estimate.meals?.some(meal => !meal.skipped && !meal.invalid)
+    ? "At your next meal, try including a vegetable, a protein source, and a whole grain or another high-fibre food." : "");
+  if (rating || nutrition) {
     const section = element("section");
     section.append(element("h3", rating ? "Nutrition balance · " + rating : "Nutrition balance"));
+    if (rating) section.append(element("h4", "Why this rating"));
     if (nutrition) section.append(element("p", nutrition));
-    if (suggestion) section.append(element("h4", "One thing to try"), element("p", suggestion));
+    comments.append(section);
+  }
+  if (suggestion) {
+    const section = element("section");
+    section.append(element("h3", "Improvement suggestion"), element("p", suggestion));
     comments.append(section);
   }
   comments.hidden = !comments.childElementCount;
@@ -125,7 +136,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
   const content = dialog.querySelector(".calorie-fields");
   const error = dialog.querySelector('[role="alert"]');
   const status = dialog.querySelector('[role="status"]');
-  const photoProgress = dialog.querySelector(".calorie-photo-progress");
+  const dialogProgress = dialog.querySelector(".calorie-dialog-progress");
   const close = dialog.querySelector(".account-close");
   const photoPreviews = new Map();
   let step = "date";
@@ -239,14 +250,14 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     return button(label, action, "button");
   }
 
-  async function run(label, task, { recover, photoChange = false } = {}) {
+  async function run(label, task, { recover, showProgress = false } = {}) {
     if (busy) return;
     busy = true;
     showError();
     status.textContent = label;
     status.hidden = false;
-    photoProgress.hidden = !photoChange;
-    if (photoChange) photoProgress.scrollIntoView({ block: "nearest" });
+    dialogProgress.hidden = !showProgress;
+    if (showProgress) dialogProgress.scrollIntoView({ block: "nearest" });
     content.inert = true;
     close.disabled = true;
     try {
@@ -261,8 +272,19 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       busy = false;
       content.inert = false;
       status.hidden = true;
-      photoProgress.hidden = true;
+      dialogProgress.hidden = true;
       close.disabled = false;
+    }
+  }
+
+  async function loadPhotoFile(id, week) {
+    let timeout;
+    try {
+      return await Promise.race([draftPhoto(id, week), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Photo load timed out.")), 12_000);
+      })]);
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -290,15 +312,9 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       placeholder.textContent = "Loading photo…";
       retry.hidden = true;
       let url = photoPreviews.get(id);
-      let timeout;
       try {
         if (!url) {
-          const blob = await Promise.race([
-            draftPhoto(id, week),
-            new Promise((_, reject) => {
-              timeout = setTimeout(() => reject(new Error("Photo preview timed out.")), 12_000);
-            }),
-          ]);
+          const blob = await loadPhotoFile(id, week);
           if (!image.isConnected || !dialog.open) return;
           url = URL.createObjectURL(blob);
           photoPreviews.set(id, url);
@@ -316,8 +332,6 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
         }
         placeholder.textContent = "Preview unavailable";
         retry.hidden = false;
-      } finally {
-        clearTimeout(timeout);
       }
     }
 
@@ -359,7 +373,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
           photoPreviews.set(id, URL.createObjectURL(photos[position][1]));
         }
         done();
-      }, { recover: reloadAfterConflict, photoChange });
+      }, { recover: reloadAfterConflict, showProgress: photoChange });
       if (target) content.querySelector(target)?.focus();
     };
 
@@ -393,15 +407,28 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     skipLabel.append(skipped, meal === "snacks" ? "No snacks or extra drinks" : "I skipped this meal");
     skipped.addEventListener("change", async () => {
       const checked = skipped.checked;
+      const mealNote = note.value.trim();
       picker.disabled = checked;
       await run("Saving " + meal + "…", async () => {
-        const { draft: saved } = await requestReview({ action: "skip-meal", meal, skipped: checked,
-          note: note.value.trim(), revision: draft.revision });
+        if (checked) overviewPage(index);
+        let saved;
+        try {
+          ({ draft: saved } = await requestReview({ action: "skip-meal", meal, skipped: checked,
+            note: mealNote, revision: draft.revision }));
+        } catch (problem) {
+          if (checked && problem.status !== 409) {
+            mealPage(index);
+            content.querySelector("#calorie-meal-note").value = mealNote;
+          }
+          throw problem;
+        }
         useDraft(saved);
         updateOpenButton();
+        if (checked) return overviewPage();
         group = draft.groups[index];
         savedNote = group.note;
       }, { recover: reloadAfterConflict });
+      if (!skipped.isConnected) return;
       skipped.checked = group.skipped;
       picker.disabled = group.skipped || group.ids.length >= 3;
       skipped.focus({ preventScroll: true });
@@ -438,13 +465,14 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     return section;
   }
 
-  function overviewPage() {
+  function overviewPage(savingIndex) {
     step = "overview";
     const list = element("ul", undefined, { className: "calorie-summary" });
     meals.forEach(([, name], index) => {
       const group = draft.groups[index];
       const count = group.ids.length;
-      const description = group.skipped ? "Skipped" : count ? count + (count === 1 ? " photo saved" : " photos saved") : "To add";
+      const description = index === savingIndex ? "Saving…"
+        : group.skipped ? "Skipped" : count ? count + (count === 1 ? " photo saved" : " photos saved") : "To add";
       const line = element("li");
       const open = button(name, () => mealPage(index));
       line.append(open, element("span", description + (group.note ? " · Note saved" : "")));
@@ -542,7 +570,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       if (review.week === watchedWeek) cardReview = review;
       if (profile) resultPage();
       else dialog.close();
-    });
+    }, { showProgress: true });
   }
 
   function comparisonSection(comparison) {
@@ -556,6 +584,53 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     }[comparison.status];
     if (projection) section.append(element("p", "Projection · " + projection));
     return section;
+  }
+
+  function showMealPhoto(label, preview, id, week) {
+    const viewer = element("dialog", undefined, { className: "account-dialog calorie-photo-viewer" });
+    viewer.setAttribute("aria-label", label);
+    const dismiss = button("×", () => viewer.close(), "account-close");
+    dismiss.setAttribute("aria-label", "Close meal photo");
+    const picture = element("img", undefined, { src: preview, alt: label });
+    const message = element("p", undefined, { className: "field-hint", hidden: true });
+    message.setAttribute("role", "status");
+    const retry = button("Retry full photo", loadFullPhoto);
+    retry.hidden = true;
+    let fullUrl;
+
+    async function loadFullPhoto() {
+      message.textContent = "Loading full photo…";
+      message.hidden = false;
+      retry.hidden = true;
+      let candidate;
+      try {
+        const file = await loadPhotoFile(id, week);
+        if (!viewer.open) return;
+        candidate = URL.createObjectURL(file);
+        const image = new Image();
+        image.src = candidate;
+        await image.decode();
+        if (!viewer.open) return;
+        fullUrl = candidate;
+        picture.src = fullUrl;
+        message.hidden = true;
+      } catch {
+        if (!viewer.open) return;
+        message.textContent = "Couldn’t load the full photo.";
+        retry.hidden = false;
+      } finally {
+        if (candidate && candidate !== fullUrl) URL.revokeObjectURL(candidate);
+      }
+    }
+
+    viewer.append(dismiss, element("h2", label), picture, message, retry);
+    viewer.addEventListener("close", () => {
+      if (fullUrl) URL.revokeObjectURL(fullUrl);
+      viewer.remove();
+    }, { once: true });
+    document.body.append(viewer);
+    viewer.showModal();
+    if (id) void loadFullPhoto();
   }
 
   function resultPage() {
@@ -592,7 +667,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
       retry.hidden = true;
       message.textContent = "Loading meal photos…";
       try {
-        const saved = await mealReviewPhotos(week, estimateId);
+        const { meals: saved, originalIds } = await mealReviewPhotos(week, estimateId);
         if (!photos.isConnected || !dialog.open) return;
         for (const [meal, row] of mealRows) {
           const images = saved[meal];
@@ -600,9 +675,13 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
           const gallery = element("ul", undefined, { className: "calorie-photo-list calorie-report-photos" });
           for (const [index, image] of images.entries()) {
             const item = element("li");
-            item.append(element("img", undefined, {
-              src: "data:image/webp;base64," + image, alt: `${mealLabels[meal]} photo ${index + 1}`, decoding: "async", loading: "lazy",
-            }));
+            const label = `${mealLabels[meal]} photo ${index + 1}`;
+            const preview = "data:image/webp;base64," + image;
+            const open = button(undefined, () => showMealPhoto(label, preview, originalIds?.[meal]?.[index], week), "calorie-photo-open");
+            open.setAttribute("aria-label", "View " + label);
+            open.setAttribute("aria-haspopup", "dialog");
+            open.append(element("img", undefined, { src: preview, alt: label, decoding: "async", loading: "lazy" }));
+            item.append(open);
             gallery.append(item);
           }
           row.append(gallery);
@@ -616,12 +695,13 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet }) {
     const compare = button("Compare my calories", () => run("Loading your saved details…", async () => {
       const { profile } = await requestReview({ action: "profile", week: review.week });
       profilePage(profile);
-    }));
+    }, { showProgress: true }));
     const canDelete = isAdmin && thisWeek && !estimate.coverage;
     transition("Your food report", photo, element("p", formatDate(day), { className: "field-hint" }),
       intakeSummary(), ...(estimate.coverage ? [] : [comparison ? comparisonSection(comparison) : compare]),
-      list, ...(hasMealPhotos ? [photos] : []), calorieReviewComments(estimate),
+      list, ...(hasMealPhotos ? [photos] : []),
       ...(estimate.coverage && thisWeek ? [element("p", "This week’s review is complete. You can run a new review next week.", { className: "field-hint" })] : []),
+      calorieReviewComments(estimate),
       actions(button("Done", () => dialog.close()),
         ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
         ...(canDelete ? [button("Delete review", confirmDelete)] : [])));

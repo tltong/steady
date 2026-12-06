@@ -1485,8 +1485,8 @@ main { flex: 1; }
 }
 .calorie-review-card > div:first-child p { color: var(--muted); }
 .calorie-estimate-progress, .calorie-estimate-error { flex-basis: 100%; }
-.calorie-estimate-progress progress, .calorie-photo-progress { display: block; width: 100%; accent-color: #465338; }
-.calorie-photo-progress { margin-bottom: 10px; }
+.calorie-estimate-progress progress, .calorie-dialog-progress { display: block; width: 100%; accent-color: #465338; }
+.calorie-dialog-progress { margin-bottom: 10px; }
 .calorie-dialog { width: min(535px, calc(100% - 28px)); }
 .calorie-dialog h2 { font-size: clamp(2rem, 6vw, 2.85rem); }
 .calorie-dialog h2:focus { outline: none; }
@@ -1523,6 +1523,10 @@ main { flex: 1; }
 .calorie-summary li, .calorie-results > li { padding: 6px 0; border-bottom: 1px solid var(--border); }
 .calorie-report-photos { margin: 8px 0 4px; }
 .calorie-report-photos img { object-fit: contain; background: #f2eee7; }
+.calorie-report-photos .calorie-photo-open { display: block; width: 100%; padding: 0; margin: 0; border: 0; border-radius: 8px; cursor: zoom-in; }
+.calorie-photo-open:focus-visible { outline: 2px solid #465338; outline-offset: 3px; }
+.calorie-photo-viewer { width: min(920px, calc(100% - 24px)); }
+.calorie-photo-viewer img { display: block; width: 100%; max-height: 72dvh; object-fit: contain; border-radius: 8px; }
 .calorie-results small, .calorie-total span { display: block; color: var(--muted); }
 .calorie-meal-invalid { color: #8b342a; }
 .calorie-total { padding: 12px; border-radius: 8px; background: #e8ecdf; }

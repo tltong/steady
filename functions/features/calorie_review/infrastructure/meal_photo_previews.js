@@ -16,11 +16,11 @@ async function photoPreview(photo) {
 
 async function prepareMealPhotoPreviews(groups) {
   const previews = {};
-  for (const { meal, photos } of groups) {
+  for (const { meal, photos, ids } of groups) {
     const images = [];
-    for (const photo of photos) {
+    for (const [index, photo] of photos.entries()) {
       try {
-        images.push(await photoPreview(photo));
+        images.push({ id: ids[index], thumbnail: await photoPreview(photo) });
       } catch (error) {
         console.warn("Couldn’t prepare a meal photo preview", { meal, error: error.name });
       }

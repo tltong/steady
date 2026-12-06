@@ -8,7 +8,7 @@ const { calorieProfile, compareCalories, comparisonVersion } = require("./domain
 const { firstBytesMatch, meals, validDraft } = require("./domain/photos.js");
 const { prepareMealPhotoPreviews } = require("./infrastructure/meal_photo_previews.js");
 const {
-  estimateQueue, finishQueue, readDraft, readPhoto, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews,
+  estimateQueue, finishQueue, readDraft, readPhoto, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews, deletePhotos,
 } = require("./infrastructure/review_repository.js");
 
 const formatDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -51,7 +51,7 @@ async function loadGroups(uid, week, draft) {
       }
       return new File([bytes], meal, { type });
     }));
-    return { meal, note, photos };
+    return { meal, note, photos, ids };
   }));
 }
 
@@ -61,8 +61,14 @@ const estimateMealPhotos = onDocumentWritten({
   timeoutSeconds: 120,
   memory: "512MiB",
   maxInstances: 4,
+  retry: true,
 }, async event => {
   const { uid, week } = event.params;
+  const previous = event.data?.before.data();
+  if (!event.data?.after.exists && previous?.state === "complete" && previous.photoIds?.length) {
+    await deletePhotos(uid, week, previous.photoIds);
+    return;
+  }
   await runJob(event, estimateQueue(uid, week), async job => {
     const [account, eligible, draft, prior] = await Promise.all([
       readAccount(uid), eligibleForEstimate(uid, job), readDraft(uid, week), readEstimate(uid, week),

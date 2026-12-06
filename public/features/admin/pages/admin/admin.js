@@ -2,7 +2,7 @@ import { openAccountPage } from "/features/account/account_module.js";
 import { planEditor } from "/utils/ui/plan_editor/plan_editor.js";
 import { feedback } from "/utils/ui/controls/controls.js";
 import { openCoachMedia, changeCoachMedia } from "/features/coach_media/coach_media_module.js";
-import { weeklyProgress } from "/utils/ui/progress/progress.js?v=invalid-meals-1";
+import { weeklyProgress } from "/utils/ui/progress/progress.js?v=meal-review-details-1";
 import { accountAdminRecord, adminAccounts, adminLevels, changeUserLevel, removeUser } from "../../admin_module.js";
 
 const content = document.querySelector("#trainer-content");

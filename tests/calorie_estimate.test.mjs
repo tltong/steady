@@ -82,17 +82,18 @@ test("meal photo previews are bounded WebP images grouped in upload order", asyn
   }));
   const warn = t.mock.method(console, "warn", () => {});
   const previews = await prepareMealPhotoPreviews([
-    { meal: "breakfast", photos: [toast, invalid, oats] },
-    { meal: "lunch", photos: [oats] },
-    { meal: "snacks", photos: [] },
+    { meal: "breakfast", photos: [toast, invalid, oats], ids: ["toast", "invalid", "oats"] },
+    { meal: "lunch", photos: [oats], ids: ["lunch-oats"] },
+    { meal: "snacks", photos: [], ids: [] },
   ]);
   assert.deepEqual(Object.keys(previews), ["breakfast", "lunch"]);
   assert.equal(previews.breakfast.length, 2);
-  assert.notEqual(previews.breakfast[0], previews.breakfast[1]);
-  assert.deepEqual(previews.lunch, [previews.breakfast[1]]);
+  assert.deepEqual(previews.breakfast.map(photo => photo.id), ["toast", "oats"]);
+  assert.notEqual(previews.breakfast[0].thumbnail, previews.breakfast[1].thumbnail);
+  assert.deepEqual(previews.lunch, [{ id: "lunch-oats", thumbnail: previews.breakfast[1].thumbnail }]);
   assert.equal(warn.mock.callCount(), 1);
-  for (const encoded of previews.breakfast) {
-    const image = Buffer.from(encoded, "base64");
+  for (const { thumbnail } of previews.breakfast) {
+    const image = Buffer.from(thumbnail, "base64");
     assert.equal(image.toString("ascii", 8, 12), "WEBP");
     assert.ok(image.length <= 40_000);
   }

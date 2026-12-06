@@ -4,7 +4,7 @@ import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
   changeDraft, deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReportPhotos, readReview, readReviewJob,
   readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js?v=invalid-meals-1";
+} from "./infrastructure/review_repository.js?v=meal-review-details-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -37,7 +37,7 @@ export async function mealReviewPhotos(week, estimateId) {
     throw new Error("Couldn’t open your meal photos.");
   }
   const photos = await readReportPhotos(account.id, week);
-  return photos?.estimateId === estimateId ? photos.meals : {};
+  return photos?.estimateId === estimateId ? photos : { meals: {} };
 }
 
 async function saveReviewDraft(uid, form, week, days) {
@@ -134,8 +134,9 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
   }
   const opening = !editingDraft && body?.action === "open-review";
+  const skipping = !editingDraft && body?.action === "skip-meal";
   const [diet, draftState] = await Promise.all([
-    account.admin ? null : loadDiet(uid),
+    account.admin ? null : loadDiet(uid, { draftOnly: skipping }),
     opening ? Promise.all([readDraft(uid, week), readReview(uid, week), readReviewJob(uid, week)]) : null,
   ]);
   if (!account.admin && !diet) {
@@ -144,7 +145,7 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   const days = account.admin ? calendar.days.filter(day => day <= calendar.today)
     : diet.days;
   if (editingDraft) return saveReviewDraft(uid, body, week, days);
-  if (body?.action === "skip-meal") return saveSkippedMeal(uid, week, days, body);
+  if (skipping) return saveSkippedMeal(uid, week, days, body);
   if (opening) {
     const [draft, review, job] = draftState;
     void pruneOldDrafts(uid, week).catch(() => undefined);
@@ -178,4 +179,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=invalid-meals-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=meal-review-details-1";

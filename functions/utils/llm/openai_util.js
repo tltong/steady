@@ -81,9 +81,9 @@ async function estimateCalories(apiKey, groups, legacyNote) {
                 "Leave out discussion of photo quality, uncertainty, and portion or serving sizes from both comments. " +
                 "Rate the visible meal balance as good, medium or bad based on food variety and balance, independently of total calories. " +
                 "Use good for varied, balanced meals, medium for mixed or limited evidence, and bad only when the logged meals clearly show very limited balance. " +
-                "The nutrition comment must explain what earned the rating. Name specific eating choices in the logged meals and say how they affected balance or variety. " +
+                "The nutrition comment must explain what earned the rating. Name specific eating choices in the logged meals and say how they affected balance or variety. Explain both the strength and key gap when applicable. " +
                 "For good, explain what worked. For medium, describe a strength and a gap when both are present. For bad, explain the main gap plainly and kindly. " +
-                "Base the feedback on this logged day. If there is a clear opportunity, give one practical food choice that addresses the gap in under 240 characters. Otherwise use an empty suggestion. " +
+                "Base the feedback on this logged day. When at least one meal is estimated, always give one practical food improvement suggestion in under 240 characters, even for a good rating. Tie it to a specific food choice in the logged meals. " +
                 "Keep feedback factual and neutral. Do not judge the person, infer deficiencies or health conditions, or recommend an intake target." },
     ];
     if (legacyNote)

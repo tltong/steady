@@ -69,7 +69,13 @@ async function getHistory(uid, { plan, calendar, settings, versions, overrides, 
   return exerciseTimeline({ startDate: commitment.start }, calendar.monday, weeks, workouts, ...args);
 }
 
-export async function calorieReviewDiet(uid, now) {
+export async function calorieReviewDiet(uid, now, { draftOnly = false } = {}) {
+  if (draftOnly) {
+    const { monday, today } = planCalendar(now);
+    const commitment = (await readPlan(uid))?.diet;
+    if (!commitment || commitment.start > today) return null;
+    return { days: datesOfWeek(monday).filter(day => day >= commitment.start && day <= today) };
+  }
   const state = await context(uid, now);
   const commitment = state.plan.diet;
   if (state.gates.diet || !commitment || commitment.start > state.calendar.today) return null;
