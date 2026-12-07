@@ -1,4 +1,4 @@
-name: Verify the live Steady calorie review improvements
+name: Verify the live Steady member dashboard
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
           ref: ${{ inputs.commit_sha }}
           persist-credentials: false
 
-      - name: Compare live calorie review files to the released commit
+      - name: Compare live member dashboard files to the released commit
         env:
           EXPECTED_SHA: ${{ inputs.commit_sha }}
         run: |
@@ -34,14 +34,18 @@ jobs:
             printf 'Live route matches the release: %s\n' "$route"
           }
 
+          check_file '/' public/features/account/pages/home/index.html
+          check_file '/features/account/pages/home/home.js?v=saved-session-1' public/features/account/pages/home/home.js
           check_file '/dashboard' public/features/programme/pages/dashboard/index.html
+          check_file '/dashboard?plan=exercise' public/features/programme/pages/dashboard/index.html
           check_file '/dashboard?plan=progress' public/features/programme/pages/dashboard/index.html
-          check_file '/features/programme/pages/dashboard/boot.js?v=meal-review-details-1' public/features/programme/pages/dashboard/boot.js
-          check_file '/features/programme/pages/dashboard/dashboard.js?v=meal-review-details-1' public/features/programme/pages/dashboard/dashboard.js
-          check_file '/features/calorie_review/calorie_review_module.js?v=meal-review-details-1' public/features/calorie_review/calorie_review_module.js
-          check_file '/features/calorie_review/components/calorie_review.js?v=meal-review-details-1' public/features/calorie_review/components/calorie_review.js
-          check_file '/features/calorie_review/infrastructure/review_repository.js?v=meal-review-details-1' public/features/calorie_review/infrastructure/review_repository.js
-          check_file '/utils/ui/programme_styles/styles.css?v=meal-review-details-1' public/utils/ui/programme_styles/styles.css
-          check_file '/utils/steady_request.js?v=meal-review-details-1' public/utils/steady_request.js
-          check_file '/utils/ui/progress/progress.js?v=meal-review-details-1' public/utils/ui/progress/progress.js
-          check_file '/features/programme/programme_module.js?v=meal-review-details-1' public/features/programme/programme_module.js
+          check_file '/features/programme/pages/dashboard/boot.js?v=background-saves-1' public/features/programme/pages/dashboard/boot.js
+          check_file '/features/programme/pages/dashboard/dashboard.js?v=background-saves-1' public/features/programme/pages/dashboard/dashboard.js
+          check_file '/features/calorie_review/calorie_review_module.js?v=background-saves-1' public/features/calorie_review/calorie_review_module.js
+          check_file '/features/calorie_review/components/calorie_review.js?v=background-saves-1' public/features/calorie_review/components/calorie_review.js
+          check_file '/features/coach_messages/coach_messages_module.js?v=background-saves-1' public/features/coach_messages/coach_messages_module.js
+          check_file '/features/coach_messages/components/coach_moments.js?v=background-saves-1' public/features/coach_messages/components/coach_moments.js
+          check_file '/utils/ui/programme_styles/styles.css?v=pane-loading-1' public/utils/ui/programme_styles/styles.css
+          check_file '/utils/steady_request.js?v=dashboard-reads-1' public/utils/steady_request.js
+          check_file '/utils/ui/progress/progress.js?v=dashboard-reads-1' public/utils/ui/progress/progress.js
+          check_file '/features/programme/programme_module.js?v=dashboard-reads-1' public/features/programme/programme_module.js
