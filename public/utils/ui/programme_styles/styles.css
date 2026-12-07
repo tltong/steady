@@ -352,7 +352,6 @@ main { flex: 1; }
   .wordmark { gap: 5px; font-size: 1.8rem; }
 }
 
-.dashboard-link { text-decoration: none; }
 
 .diet-dashboard {
   max-width: 560px;
@@ -1234,12 +1233,13 @@ main { flex: 1; }
 .trainer-workout-editor legend { font: 700 .9rem/1.2 var(--sans); }
 .trainer-workout-editor > button { justify-self: start; }
 
-.trainer-profile-loading:not([hidden]) {
+.trainer-profile-loading:not([hidden]), .dashboard-load-bar {
   display: block;
   width: min(100%, 360px);
   height: 1rem;
   accent-color: var(--accent);
 }
+.dashboard-load-bar { margin-block: 5px 14px; }
 
 .trainer-profile-grid {
   display: grid;

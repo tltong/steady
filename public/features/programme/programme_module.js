@@ -114,9 +114,11 @@ async function showPlan(uid, state, track) {
 
 const conflict = message => Object.assign(new Error(message), { status: 409 });
 
-export async function loadMemberPlanSnapshot(memberId) {
-  const account = await requireAccount();
-  if (account.id !== memberId) throw Object.assign(new Error("Sign in to open your plan."), { status: 401 });
+export async function loadMemberPlanSnapshot(memberId, signedInAccount) {
+  const account = signedInAccount ?? await requireAccount();
+  if (account.id !== memberId || (signedInAccount && (await currentUser())?.uid !== memberId)) {
+    throw Object.assign(new Error("Sign in to open your plan."), { status: 401 });
+  }
   const uid = requireMember(account);
   const now = new Date();
   const state = await context(uid, now);
@@ -224,19 +226,24 @@ function trackingStart(state, track) {
   return state.gates[track] && state.gates[track].state !== "paused" ? null : state.plan[track]?.start ?? null;
 }
 
-export async function memberProgress(uid) {
-  const actor = await requireAccount();
-  const state = await context(uid, new Date(), actor.id === uid);
-  const { monday, today } = state.calendar;
-  const [diet, exercise, weights, calories] = await Promise.all([
-    getHistory(uid, state, "diet"), getHistory(uid, state, "exercise"), readWeightEntries(uid), readCalorieReviews(uid),
+async function buildProgress(uid, persist) {
+  const now = new Date();
+  const [state, weights, calories] = await Promise.all([
+    context(uid, now, persist), readWeightEntries(uid), readCalorieReviews(uid),
   ]);
-  return progressReport(monday, today, state.gates, diet, exercise, weights, calories,
+  const { monday, today } = state.calendar;
+  const [diet, exercise] = await Promise.all(tracks.map(track => getHistory(uid, state, track)));
+  const report = progressReport(monday, today, state.gates, diet, exercise, weights, calories,
     trackingStart(state, "diet"), trackingStart(state, "exercise"));
+  return { ...report, refreshAt: now.getTime() + state.calendar.refreshIn };
+}
+
+export async function memberProgress(uid) {
+  return buildProgress(uid, (await requireAccount()).id === uid);
 }
 
 export async function progress() {
-  return memberProgress(requireMember(await requireAccount()));
+  return buildProgress(requireMember(await requireAccount()), true);
 }
 
 export async function weight(change) {

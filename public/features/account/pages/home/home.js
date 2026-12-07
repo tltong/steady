@@ -1,10 +1,9 @@
+import { accountHomePath, getAccount } from "/features/account/account_module.js?v=saved-session-1";
 import { requestSteady } from "/utils/steady_request.js";
 import { coachTeamOptions } from "/utils/ui/coach_team_choices/coach_team_choices.js";
 const dialog = document.querySelector("#account-dialog");
 const accountButton = document.querySelector("#account-button");
-const dashboardLink = document.querySelector("#dashboard-link");
 const homeCreateAccount = document.querySelector("#home-create-account");
-const startPlanLink = document.querySelector("#start-diet-link");
 const form = document.querySelector("#account-form");
 const usernameInput = document.querySelector("#account-username");
 const pinInput = document.querySelector("#account-pin");
@@ -19,6 +18,7 @@ coachChoice.append(coachTeamOptions("oppa"));
 let creatingAccount = false;
 let busy = false;
 let checkingSession = false;
+let sessionCheck;
 
 function showError(message = "") {
   accountError.textContent = message;
@@ -75,9 +75,9 @@ async function updateAccount(action, data, button) {
   button.disabled = true;
   switchButton.disabled = true;
   try {
-    await requestAccount(action, data);
+    const account = await requestAccount(action, data);
     form.reset();
-    window.location.assign("/dashboard");
+    window.location.replace(accountHomePath(account));
   } catch (error) {
     if (action === "sign-in" && error.status === 401 && dialog.open) {
       switchAccountMode(true);
@@ -115,43 +115,30 @@ form.addEventListener("submit", event => {
   }, submitButton);
 });
 
-async function refreshAccountNavigation() {
-  const response = await requestSteady("/api/account", { cache: "no-store" }).catch(() => null);
-  const account = response?.ok ? await response.json().catch(() => null) : null;
-  const signedIn = Boolean(account?.username);
-  startPlanLink.textContent = account?.trainer ? "Open coach dashboard" : "Open your plan";
-  dashboardLink.hidden = !signedIn;
-  accountButton.hidden = signedIn;
-  homeCreateAccount.hidden = signedIn;
-  startPlanLink.hidden = !signedIn;
-  return signedIn;
+function resumeSession() {
+  return sessionCheck ??= getAccount().catch(() => null).then(account => {
+    if (account) window.location.replace(accountHomePath(account));
+    else accountButton.hidden = false;
+    return Boolean(account);
+  }).finally(() => { sessionCheck = undefined; });
 }
 
 async function enterDashboard(event) {
-  if (event.currentTarget instanceof HTMLAnchorElement &&
-      (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
-  event.preventDefault();
   if (checkingSession) return;
 
   const create = event.currentTarget === homeCreateAccount;
   checkingSession = true;
   try {
-    if (await refreshAccountNavigation()) {
-      window.location.assign("/dashboard");
-    } else {
-      openAccount(create);
-    }
+    if (!await resumeSession()) openAccount(create);
   } finally {
     checkingSession = false;
   }
 }
 
 accountButton.addEventListener("click", enterDashboard);
-dashboardLink.addEventListener("click", enterDashboard);
 homeCreateAccount.addEventListener("click", enterDashboard);
-startPlanLink.addEventListener("click", enterDashboard);
 
 window.addEventListener("pageshow", event => {
-  if (event.persisted) refreshAccountNavigation();
+  if (event.persisted) void resumeSession();
 });
-refreshAccountNavigation();
+void resumeSession();

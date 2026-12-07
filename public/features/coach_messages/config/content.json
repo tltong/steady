@@ -79,6 +79,15 @@
       }
     }
   },
+  "exerciseMorning": [
+    "Good morning. Pick a time for your walk or workout today before the day fills up.",
+    "Start with a few minutes of easy movement. You can build from there once you feel ready.",
+    "A short walk after a meal is one way to fit movement into a busy day.",
+    "If today is a training day, give yourself time to warm up and settle into a comfortable pace.",
+    "A rest day counts too. If it feels good, try an easy walk or a gentle stretch.",
+    "If a longer session feels hard to fit in, split your walking into a few short trips.",
+    "Pick one movement goal you can keep today, even if your schedule changes."
+  ],
   "quotes": [
     {
       "date": "2026-11-28",

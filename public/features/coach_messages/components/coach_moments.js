@@ -1,4 +1,4 @@
-import { requestSteady } from "/utils/steady_request.js?v=coach-team-1";
+import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
 const dialog = document.querySelector("#coach-moment");
@@ -19,7 +19,7 @@ const requests = new Set();
 const receivedMessages = new Set();
 const deletedMessages = new Set();
 const messageKey = (day, kind) => day + ":" + kind;
-const headings = { welcome: "Welcome to a new day", diet: "You met today’s diet target", exercise: "You met today’s step target" };
+const headings = { diet: "You met today’s diet target", exercise: "You met today’s step target" };
 let profile;
 let promptForName = false;
 let welcomedDay;
@@ -30,7 +30,11 @@ function headingFor(moment, name = moment.greetingName) {
   if (moment.kind === "level-up") {
     return `${moment.role === "diet" ? "Diet" : "Exercise"} Level ${moment.level} cleared!`;
   }
-  return headings[moment.kind] + (name ? `, ${name}` : "") + (moment.kind === "welcome" ? "." : "!");
+  const greeting = name ? `, ${name}` : "";
+  if (moment.kind === "welcome") {
+    return `Your ${moment.role === "exercise" ? "exercise" : "diet"} coach says good morning${greeting}.`;
+  }
+  return headings[moment.kind] + greeting + "!";
 }
 
 function photoDescription(moment) {
@@ -114,24 +118,25 @@ dialog.addEventListener("cancel", event => {
   if (pendingLevelUp) event.preventDefault();
 });
 
-export async function requestCoachMoment(kind, role) {
+export async function requestCoachMoment(kind, { showPopup = () => true } = {}) {
   if (requests.has(kind)) return false;
   requests.add(kind);
   try {
-    const { moment, day, milestones = [] } = await sendJson("/api/coach-moments", { kind, role });
-    const messages = moment ? [{ moment, day, key: kind }, ...milestones] : milestones;
+    const { moment, day, mornings, milestones = [] } = await sendJson("/api/coach-moments", { kind });
+    const daily = mornings ?? (moment ? [{ moment, day, key: kind }] : []);
+    const messages = [...daily, ...milestones];
     let received = false;
     for (const entry of messages) {
       const id = messageKey(entry.day, entry.key);
       if (receivedMessages.has(id) || deletedMessages.has(id)) continue;
       const alreadyDismissed = entry.moment.kind === "level-up" && dismissedInThisSession(entry)
         && await acknowledgeLevelUp(entry).then(() => true, () => false);
-      if (!alreadyDismissed) queue.push(entry);
+      if (!alreadyDismissed && showPopup()) queue.push(entry);
       receivedMessages.add(id);
       received = true;
     }
     if (received) {
-      showNext();
+      if (showPopup()) showNext();
       document.dispatchEvent(new Event("coach-message-received"));
     }
     return true;
@@ -159,7 +164,7 @@ async function readProfile() {
   }
 }
 
-export function startCoachMoments(currentRole) {
+export function startCoachMoments() {
   async function welcome() {
     if (document.hidden) return;
     clearTimeout(midnight);
@@ -169,7 +174,7 @@ export function startCoachMoments(currentRole) {
     const day = Math.floor(malaysiaTime / dayLength);
     if (welcomedDay !== day) {
       welcomedDay = day;
-      if (!await requestCoachMoment("welcome", currentRole())) welcomedDay = undefined;
+      if (!await requestCoachMoment("welcome")) welcomedDay = undefined;
       if (!profile) await readProfile();
     }
     midnight = setTimeout(welcome, dayLength - malaysiaTime % dayLength + 250);
@@ -215,7 +220,7 @@ export function coachHistoryPane(section) {
   const deleteError = deleteDialog.querySelector('[role="alert"]');
   const detail = deleteDialog.querySelector("#delete-coach-message-detail");
   const empty = document.createElement("p");
-  empty.textContent = "Your welcome messages, daily celebrations and level-ups will appear here.";
+  empty.textContent = "Your morning messages, daily celebrations and level-ups will appear here.";
   const dayFormat = new Intl.DateTimeFormat("en-MY", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   let before;
   let request;
@@ -302,7 +307,6 @@ export function coachHistoryPane(section) {
     request?.abort();
     const current = new AbortController();
     request = current;
-    status.textContent = "Loading your coach messages…";
     status.hidden = false;
     older.disabled = true;
     error.hidden = true;

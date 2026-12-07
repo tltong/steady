@@ -1,4 +1,4 @@
-import { requestSteady } from "/utils/steady_request.js";
+import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 import { calorieReviewComments, comparisonLabel, currentCalorieComparison, kcal } from "/features/calorie_review/calorie_review_module.js?v=meal-photos-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
@@ -294,7 +294,7 @@ export function weeklyProgress(container, endingWeek, { workoutCategoryInName = 
   };
 }
 
-export function progressPane(pane, openCalorieReport) {
+export function progressPane(pane, openCalorieReport, { reuseMs, canReuse }) {
   const status = pane.querySelector('[role="status"]');
   const error = pane.querySelector('[role="alert"]');
   const timeline = pane.querySelector("#progress-timeline");
@@ -304,6 +304,8 @@ export function progressPane(pane, openCalorieReport) {
   let portrait = celebration.querySelector("img");
   const retry = pane.querySelector("#progress-retry");
   let loading = false;
+  let freshUntil = 0;
+  let revision = 0;
 
   function renderCelebration(milestone) {
     celebration.hidden = !milestone;
@@ -316,7 +318,8 @@ export function progressPane(pane, openCalorieReport) {
   }
 
   async function load() {
-    if (loading) return;
+    if (loading || (freshUntil > Date.now() && canReuse())) return;
+    const requested = revision;
     loading = true;
     status.hidden = false;
     error.hidden = retry.hidden = true;
@@ -328,18 +331,29 @@ export function progressPane(pane, openCalorieReport) {
       }
       if (!response.ok) throw new Error("Couldn’t load your progress. Please try again.");
       const data = await response.json();
+      if (requested !== revision) return;
       renderCelebration(data.celebration);
       renderWeeks(data);
       timeline.hidden = false;
+      freshUntil = Math.min(Date.now() + reuseMs, data.refreshAt ?? 0);
     } catch (problem) {
+      if (requested !== revision) return;
       error.textContent = problem instanceof TypeError ? "Couldn’t connect. Please try again." : "Couldn’t load your progress. Please try again.";
       error.hidden = retry.hidden = false;
     } finally {
       loading = false;
       status.hidden = true;
+      if (requested !== revision && !pane.hidden && !document.hidden) void load();
     }
   }
 
   retry.addEventListener("click", load);
-  return load;
+  return {
+    load,
+    invalidate() {
+      revision += 1;
+      freshUntil = 0;
+      if (!pane.hidden && !document.hidden) void load();
+    },
+  };
 }

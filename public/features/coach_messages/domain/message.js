@@ -1,4 +1,4 @@
-import content from "../config/content.json?v=coach-team-1" with { type: "json" };
+import content from "../config/content.json?v=morning-coaches-1" with { type: "json" };
 function rotationIndex(key, size) {
     let hash = 0;
     for (const character of key)
@@ -20,6 +20,10 @@ export function withCoachTeamPhoto(message, day, id) {
 
 export function messageFor(team, role, kind, day, id) {
     const photo = coachPhoto(team, role, kind, day, id);
+    if (photo && kind === "welcome" && role === "exercise") {
+        const messages = content.exerciseMorning;
+        return { kind, role, team, photo, quote: messages[rotationIndex(id + day, messages.length)] };
+    }
     const weekday = (date) => new Date(date + "T00:00:00Z").getUTCDay();
     const dated = content.quotes.filter(quote => quote.date === day);
     const sameWeekday = content.quotes.filter(quote => weekday(quote.date) === weekday(day));

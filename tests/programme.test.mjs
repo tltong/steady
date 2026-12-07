@@ -44,6 +44,9 @@ test("all 50 coach rotation photos are present and referenced once", async () =>
 test("welcome and celebration photos match the chosen coaches", () => {
   const day = "2026-12-05";
   for (const [team, originalFilename] of [["oppa", "noona"], ["noona", "oppa"]]) {
+    const diet = messageFor(team, "diet", "welcome", day, "member");
+    const exercise = messageFor(team, "exercise", "welcome", day, "member");
+    assert.notEqual(diet.quote, exercise.quote);
     for (const role of ["diet", "exercise"]) {
       const welcome = messageFor(team, role, "welcome", day, "member");
       const celebration = messageFor(team, role, role, day, "member");

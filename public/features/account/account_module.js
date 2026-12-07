@@ -94,12 +94,17 @@ export async function setOnboarding(account, onboarding) {
   await updateProfile(account.id, { onboarding });
 }
 
+export function accountHomePath(account) {
+  if (!account) return "/";
+  if (account.trainer) return "/coach";
+  return account.onboarding ? "/welcome" : "/dashboard";
+}
+
 export async function openAccountPage(view) {
   const account = await getAccount();
-  const destination = !account ? "/" : view === "admin" && !account.admin ? "dashboard"
-    : view === "admin" ? view : account.trainer ? "coach" : account.onboarding ? "welcome" : "dashboard";
-  if (destination !== view) {
-    location.replace(destination === "/" ? "/" : `/${destination}`);
+  const destination = account && view === "admin" ? (account.admin ? "/admin" : "/dashboard") : accountHomePath(account);
+  if (destination !== `/${view}`) {
+    location.replace(destination);
     return null;
   }
   const adminSetup = document.querySelector("#admin-setup");

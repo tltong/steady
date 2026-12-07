@@ -1,13 +1,13 @@
 import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { readCoachLink } from "/features/coach_links/coach_links_module.js";
-import { requestSteady } from "/utils/steady_request.js";
-import { studentPane } from "../../components/member_tools.js?v=team-photos-1";
-import { progressPane } from "/utils/ui/progress/progress.js?v=meal-review-details-1";
-import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=meal-review-details-1";
+import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
+import { studentPane } from "../../components/member_tools.js?v=pane-loading-1";
+import { progressPane } from "/utils/ui/progress/progress.js?v=dashboard-reads-1";
+import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=background-saves-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
-import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=member-panes-1";
+import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=dashboard-reads-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
-import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=coach-team-1";
+import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=background-saves-1";
 
 const { coachHistoryPane, requestCoachMoment, startCoachMoments } = await loadCoachMessagesUI();
 const isAdmin = document.body.dataset.admin === "true";
@@ -18,16 +18,20 @@ const tabs = [...main.querySelectorAll("nav [data-dashboard-pane]")];
 const programme = document.querySelector("#dashboard-programme");
 const programmeStage = document.querySelector("#programme-stage");
 const paneLoading = document.querySelector("#dashboard-loading");
+const planLoading = document.querySelector("#diet-loading");
 const otherPanes = Object.fromEntries(["gourmet", "coaches", "weight", "progress", "messages"].map(name =>
   [name, document.querySelector("#dashboard-" + name)]));
-const openCoaches = studentPane(otherPanes.coaches, "coaches", updateCoachTeam, updateCoachLink);
-const openWeight = studentPane(otherPanes.weight, "weight");
-const { show: showCalorieReview, openReport } = calorieReviewWizard({
+const dashboardReuseMs = 30_000;
+const openCoaches = studentPane(otherPanes.coaches, "coaches", { updateCoachTeam, updateCoachLink });
+const { show: showCalorieReview, openReport, hasPendingSaves } = calorieReviewWizard({
   isAdmin,
   openProgress: () => navigateDashboard(new URL("/dashboard?plan=progress", location.href)),
   openDiet: () => navigateDashboard(new URL("/dashboard", location.href)),
+  onReviewChange: () => progressView.invalidate(),
+  onSavingChange: updateControls,
 });
-const openProgress = progressPane(otherPanes.progress, openReport);
+const progressView = progressPane(otherPanes.progress, openReport, { reuseMs: dashboardReuseMs, canReuse: () => coachLinked === false });
+const openWeight = studentPane(otherPanes.weight, "weight", { onWeightSaved: progressView.invalidate });
 const openMessages = coachHistoryPane(otherPanes.messages);
 const messagesTab = tabs.find(tab => tab.dataset.dashboardPane === "messages");
 let coachLinked;
@@ -76,6 +80,8 @@ const dashboardError = document.querySelector("#dashboard-error");
 const errorMessage = document.querySelector("#diet-error");
 const retry = document.querySelector("#diet-retry");
 const saved = document.querySelector("#diet-saved");
+const checkInSaving = document.querySelector("#check-in-saving");
+const checkInError = document.querySelector("#check-in-save-error");
 const coach = document.querySelector("#steady-coach");
 let coachPortrait = coach.querySelector("img");
 const coachLine = document.querySelector("#steady-coach-line");
@@ -127,9 +133,9 @@ let coachProfile = selectedCoach();
 let renderedCoach;
 let teamRead = 0;
 let programmeRequested = false;
-// Reuse a just-read default plan during quick pane switches in this document.
-const planReuseMs = 10_000;
 let reusablePlan;
+const savingCheckIns = new Set();
+const checkInErrors = new Map();
 
 function isProgrammePane() {
   return currentPane === "diet" || currentPane === "exercise";
@@ -145,6 +151,7 @@ function updateCoachTeam(team) {
   teamRead += 1;
   if (team === coachTeam) return;
   coachTeam = team;
+  progressView.invalidate();
   document.body.dataset.coachTeam = team;
   coachProfile = selectedCoach();
   if (state && renderedCoach && !coach.hidden) showCoach(...renderedCoach);
@@ -157,7 +164,10 @@ function updateCoachLink(linked, refresh = true) {
   const changed = !first && coachLinked !== linked;
   coachLinked = linked;
   messagesTab.hidden = linked;
-  if (changed) reusablePlan = undefined;
+  if (changed) {
+    reusablePlan = undefined;
+    progressView.invalidate();
+  }
   if (linked && currentPane === "messages") navigateDashboard(new URL("/dashboard?plan=coaches", location.href), true);
   else if (first && currentPane === "messages") openMessages();
   else if (changed && refresh && isProgrammePane()) refreshPlan();
@@ -198,7 +208,7 @@ function updateGourmetPhotos(gourmet = otherPanes.gourmet) {
   }
 }
 
-function openProgramme() {
+function openProgramme(signedInAccount) {
   if (!isProgrammePane()) return;
   if (busy) {
     programmeRequested = true;
@@ -222,10 +232,10 @@ function openProgramme() {
   coach.dataset.coach = exercise ? "exercise" : "diet";
   paneLoading.hidden = true;
   programme.hidden = false;
-  refreshPlan(true);
+  return refreshPlan(true, signedInAccount);
 }
 
-function openDashboard(url, focus = false) {
+function openDashboard(url, focus = false, signedInAccount) {
   let requested = url.searchParams.get("plan");
   if (requested === "trainer" || requested === "messages" && coachLinked) requested = "coaches";
   currentPane = requested === "exercise" || Object.hasOwn(otherPanes, requested) ? requested : "diet";
@@ -244,8 +254,9 @@ function openDashboard(url, focus = false) {
   showCalorieReview(false);
   paneLoading.hidden = true;
   clearTimeout(refreshTimer);
+  let ready;
   if (isProgrammePane()) {
-    openProgramme();
+    ready = openProgramme(signedInAccount);
   } else {
     programmeRequested = false;
     if (currentPane === "gourmet") {
@@ -257,13 +268,16 @@ function openDashboard(url, focus = false) {
     }
     if (currentPane === "coaches") openCoaches();
     if (currentPane === "weight") openWeight(url.searchParams.get("entry") === "start");
-    if (currentPane === "progress") openProgress();
+    if (currentPane === "progress") progressView.load();
     if (currentPane === "messages") {
-      if (coachLinked === undefined) confirmCoachLink();
-      else openMessages();
+      if (coachLinked === undefined) {
+        otherPanes.messages.querySelector("#dashboard-messages-status").hidden = false;
+        confirmCoachLink();
+      } else openMessages();
     }
   }
   if (focus) heading.focus({ preventScroll: true });
+  return ready;
 }
 
 function navigateDashboard(url, replace = false) {
@@ -279,21 +293,22 @@ function showPlanError(message = "") {
 }
 
 function updateControls() {
+  const trackingBusy = busy || savingCheckIns.has(exercise ? "exercise" : "diet");
   startPlan.disabled = busy || !selectedMonday;
   calendarPrevious.disabled = busy || state?.state !== "choose" || visibleMonth <= state.firstMonday.slice(0, 7);
   calendarNext.disabled = busy || state?.state !== "choose" || visibleMonth === "9999-12";
   calendarDays.querySelectorAll("[data-date]").forEach(button => { button.disabled = busy; });
-  signOut.disabled = busy || signingOut;
-  reset.disabled = busy;
+  signOut.disabled = busy || signingOut || savingCheckIns.size > 0 || hasPendingSaves();
+  reset.disabled = busy || savingCheckIns.size > 0;
   resetCancel.disabled = busy;
-  resetConfirm.disabled = busy;
+  resetConfirm.disabled = busy || savingCheckIns.size > 0;
   const inputs = Array.from(daysList.querySelectorAll("input"));
-  inputs.forEach(input => { input.disabled = busy || input.dataset.editable !== "true"; });
-  checkWeek.disabled = busy || inputs.every(input => input.disabled || input.checked);
-  uncheckWeek.disabled = busy || !inputs.some(input => !input.disabled && input.checked);
-  assignedList.querySelectorAll("input, select").forEach(control => { control.disabled = busy; });
+  inputs.forEach(input => { input.disabled = trackingBusy || input.dataset.editable !== "true"; });
+  checkWeek.disabled = trackingBusy || inputs.every(input => input.disabled || input.checked);
+  uncheckWeek.disabled = trackingBusy || !inputs.some(input => !input.disabled && input.checked);
+  assignedList.querySelectorAll("input, select").forEach(control => { control.disabled = trackingBusy; });
   countButtons.forEach(button => {
-    button.disabled = busy || (button.dataset.delta === "-1" && !state?.counts?.[button.dataset.metric]);
+    button.disabled = trackingBusy || (button.dataset.delta === "-1" && !state?.counts?.[button.dataset.metric]);
   });
 }
 
@@ -792,6 +807,7 @@ async function planRequest(change, path = exercise ? "/api/exercise" : "/api/die
     error.status = response.status;
     throw error;
   }
+  if (change && (path === "/api/diet" || path === "/api/exercise")) progressView.invalidate();
   return result;
 }
 
@@ -819,7 +835,42 @@ async function runPlanTask(task, undo) {
   }
 }
 
-function refreshPlan(reuse = false) {
+function updateCheckInFeedback() {
+  checkInSaving.hidden = !savingCheckIns.size;
+  checkInError.textContent = [...checkInErrors.values()].join(" ");
+  checkInError.hidden = !checkInErrors.size;
+  updateControls();
+}
+
+async function saveCheckIn(change, apply, { undo, celebrate = false } = {}) {
+  const track = exercise ? "exercise" : "diet";
+  const plan = state;
+  if (busy || savingCheckIns.has(track) || plan?.state !== "active") return;
+  const isCurrent = () => currentPane === track && state === plan && !busy;
+  savingCheckIns.add(track);
+  checkInErrors.delete(track);
+  showPlanError();
+  updateCheckInFeedback();
+  let refreshNeeded = false;
+  try {
+    const result = await planRequest({ ...change, revision: plan.revision, week: plan.week }, `/api/${track}`);
+    if (isCurrent()) apply(result);
+    else refreshNeeded = true;
+    if (celebrate) void requestCoachMoment(track, { showPopup: () => currentPane === track });
+  } catch (error) {
+    if (state === plan) undo?.();
+    refreshNeeded = !isCurrent() || error.status === 409 || change.action === "count";
+    const name = track === "diet" ? "Diet" : "Exercise";
+    checkInErrors.set(track, `${name} check-in couldn’t save. ${error.message || "Try again."}`);
+  } finally {
+    reusablePlan = undefined;
+    savingCheckIns.delete(track);
+    updateCheckInFeedback();
+    if (refreshNeeded && currentPane === track) refreshPlan();
+  }
+}
+
+function refreshPlan(reuse = false, signedInAccount) {
   if (!isProgrammePane()) return;
   if (busy) {
     refreshTimer = setTimeout(refreshPlan, 400);
@@ -829,18 +880,18 @@ function refreshPlan(reuse = false) {
   const cached = reuse && reusablePlan?.until > Date.now() ? reusablePlan.snapshot : undefined;
   if (!cached) reusablePlan = undefined;
   return runPlanTask(async () => {
-    document.querySelector("#diet-loading").hidden = Boolean(state);
+    planLoading.hidden = Boolean(cached);
     retry.hidden = true;
     try {
-      const snapshot = cached ?? await loadMemberPlanSnapshot(memberId);
+      const snapshot = cached ?? await loadMemberPlanSnapshot(memberId, signedInAccount);
       const plan = await snapshot.read(track);
       updateCoachLink(snapshot.linked, false);
       if (!cached && !snapshot.linked && !document.hidden) {
-        reusablePlan = { snapshot, until: Math.min(Date.now() + planReuseMs, snapshot.refreshAt) };
+        reusablePlan = { snapshot, until: Math.min(Date.now() + dashboardReuseMs, snapshot.refreshAt) };
       }
       if (currentPane === track) displayPlan(plan, snapshot.refreshAt + 250);
     } finally {
-      document.querySelector("#diet-loading").hidden = true;
+      planLoading.hidden = true;
     }
   }, () => {
     reusablePlan = undefined;
@@ -852,12 +903,14 @@ function refreshPlan(reuse = false) {
 window.addEventListener("pageshow", event => {
   if (!event.persisted) return;
   reusablePlan = undefined;
+  progressView.invalidate();
   syncCoachTeam();
   refreshPlan();
 });
 
 document.addEventListener("visibilitychange", () => {
   reusablePlan = undefined;
+  progressView.invalidate();
   if (document.hidden) return;
   syncCoachTeam();
   refreshPlan();
@@ -884,10 +937,10 @@ daysList.addEventListener("change", event => {
   const input = event.target;
   if (!input.matches("input[type=checkbox]")) return;
   const checked = input.checked;
-  runPlanTask(async () => {
-    const { metric, rule } = input.dataset;
-    const result = await planRequest({ action: "day", revision: state.revision, week: state.week, date: input.value, checked, metric, rule });
-    if (exercise) {
+  const { metric, rule } = input.dataset;
+  const isExercise = exercise;
+  void saveCheckIn({ action: "day", date: input.value, checked, metric, rule }, result => {
+    if (isExercise) {
       state.days.find(day => day.date === input.value)[metric] = result.checked;
       updateExerciseCoach(state);
     } else {
@@ -895,8 +948,7 @@ daysList.addEventListener("change", event => {
       updateDietWeeklyProgress(state);
     }
     saved.textContent = rule ? "Rule saved." : "Day saved.";
-    if (checked && (!exercise || metric === "steps")) requestCoachMoment(exercise ? "exercise" : "diet");
-  }, () => { input.checked = !checked; });
+  }, { undo: () => { input.checked = !checked; }, celebrate: checked && (!isExercise || metric === "steps") });
 });
 
 assignedList.addEventListener("change", event => {
@@ -905,23 +957,18 @@ assignedList.addEventListener("change", event => {
   const { workout, session } = input.dataset;
   const checked = input.checked;
   const date = checked ? input.closest(".assigned-workout").querySelector("select").value : input.dataset.date;
-  runPlanTask(async () => {
-    const plan = await planRequest({ action: "workout", revision: state.revision, week: state.week,
-      workout, session: Number(session), date, checked });
+  void saveCheckIn({ action: "workout", workout, session: Number(session), date, checked }, plan => {
     displayPlan(plan);
     assignedList.querySelector(`input[data-workout="${workout}"][data-session="${session}"]`)?.focus();
     saved.textContent = checked ? "Workout saved." : "Workout unchecked.";
-  }, () => { input.checked = !checked; });
+  }, { undo: () => { input.checked = !checked; } });
 });
 
 counts.addEventListener("click", event => {
   const button = event.target.closest("button[data-metric]");
   if (!button || button.disabled) return;
   const { metric, delta } = button.dataset;
-  runPlanTask(async () => {
-    const result = await planRequest({
-      action: "count", revision: state.revision, week: state.week, metric, delta: Number(delta),
-    });
+  void saveCheckIn({ action: "count", metric, delta: Number(delta) }, result => {
     state.counts[metric] = result.value;
     counts.querySelector(`[data-count="${metric}"]`).value = result.value;
     updateExerciseCoach(state);
@@ -931,8 +978,7 @@ counts.addEventListener("click", event => {
 workoutTypes.addEventListener("change", showWorkout);
 
 function updateDietWeek(checked) {
-  return runPlanTask(async () => {
-    const result = await planRequest({ action: "week", revision: state.revision, week: state.week, checked });
+  return saveCheckIn({ action: "week", checked }, result => {
     const dates = new Set(result.dates);
     daysList.querySelectorAll("input").forEach(input => {
       if (dates.has(input.value)) input.checked = checked;
@@ -941,8 +987,7 @@ function updateDietWeek(checked) {
     dates.forEach(date => updateDietRuleDay(date, rules));
     updateDietWeeklyProgress(state);
     saved.textContent = checked ? "Week updated." : "This week’s check-ins so far are unchecked.";
-    if (checked) requestCoachMoment("diet");
-  });
+  }, { celebrate: checked });
 }
 
 checkWeek.addEventListener("click", () => updateDietWeek(true));
@@ -986,7 +1031,7 @@ signOut.addEventListener("click", async () => {
     dashboardError.hidden = false;
   } finally {
     signingOut = false;
-    signOut.disabled = busy;
+    updateControls();
   }
 });
 
@@ -1001,9 +1046,9 @@ main.addEventListener("click", event => {
 });
 window.addEventListener("popstate", () => openDashboard(new URL(location.href), true));
 
-export function initializeDashboard(uid) {
-  memberId = uid;
-  openDashboard(new URL(location.href));
+export function initializeDashboard(account) {
+  memberId = account.id;
+  const ready = openDashboard(new URL(location.href), false, account);
   if (!isProgrammePane()) confirmCoachLink();
-  startCoachMoments(() => currentPane === "exercise" ? "exercise" : "diet");
+  void Promise.resolve(ready).then(startCoachMoments, startCoachMoments);
 }
