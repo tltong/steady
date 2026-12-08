@@ -10,7 +10,7 @@ import { videosFor } from "./domain/exercise-videos.js";
 import { levelsFor } from "./domain/levels.js";
 import { progressReport } from "./domain/progress.js";
 import { dietTimeline, exerciseTimeline, inMaintenance } from "./domain/timeline.js";
-import { readTrainerLevels } from "./domain/trainer-model.js";
+import { readTrainerLevels, validId } from "./domain/trainer-model.js?v=custom-workouts-1";
 import {
   readAssignments, readAssignmentsForLink, readDatedRecords, readLevels, readOverrides, readPlan, readWeightEntries,
   saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking,
@@ -22,7 +22,7 @@ export { noonaCoaches } from "./domain/noona_coaches.js";
 
 const tracks = ["diet", "exercise"];
 const isTrack = value => tracks.includes(value);
-export { readTrainerLevels, validId } from "./domain/trainer-model.js";
+export { readTrainerLevels, validId };
 export { exerciseWorkoutsForEditor, requiredStepDays } from "./domain/exercise-goals.js";
 export { addDays } from "./domain/diet-calendar.js";
 export { effectiveCoachPlan, versionAt } from "./domain/timeline.js";

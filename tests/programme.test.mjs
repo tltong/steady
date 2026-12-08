@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { datesOfWeek, planCalendar } from "../public/features/programme/domain/diet-calendar.js";
 import { dietTimeline } from "../public/features/programme/domain/timeline.js";
+import { readTrainerLevels } from "../public/features/programme/domain/trainer-model.js";
 import { accountEmail, validateCredentials } from "../public/features/account/domain/account.js";
 import { messageFor, withCoachTeamPhoto } from "../public/features/coach_messages/domain/message.js";
 
@@ -21,6 +22,25 @@ test("a six-day diet check-in clears the 80% threshold and advances next Monday"
 test("the plan calendar rolls over on Monday in Malaysia", () => {
   assert.equal(planCalendar(new Date("2026-12-06T15:59:59Z")).monday, "2026-11-30");
   assert.equal(planCalendar(new Date("2026-12-06T16:00:00Z")).monday, "2026-12-07");
+});
+
+test("custom workouts keep their common fields and need no category-specific measures", () => {
+  const level = { id: crypto.randomUUID(), steps: 0, stepDays: 6, walkMinutes: 0, walkTarget: 80 };
+  const workout = {
+    id: crypto.randomUUID(), name: "Mobility circuit", category: "custom", times: 3,
+    link: "https://example.com/mobility", instructions: "Follow the sequence in the photo.", photos: [crypto.randomUUID()],
+  };
+  const read = entry => readTrainerLevels("exercise", [{ ...level, workouts: [entry] }]);
+  const saved = read(workout)[0].workouts[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), workout);
+  assert.deepEqual(read({ ...workout, minutes: 15, reps: 10, sets: 2 })[0].workouts[0], saved);
+  assert.equal(read({ ...workout, category: "unknown" }), null);
+  assert.equal(read({ ...workout, times: 0 }), null);
+  assert.equal(read({ ...workout, category: "cardio" }), null);
+  assert.equal(read({ ...workout, category: "strength" }), null);
+  assert.equal(read({ ...workout, category: "cardio", minutes: 15 })[0].workouts[0].minutes, 15);
+  assert.equal(read({ ...workout, category: "strength", reps: 10, sets: 2 })[0].workouts[0].sets, 2);
+  assert.equal(read({ ...workout, category: undefined, minutes: 15 })[0].workouts[0].minutes, 15);
 });
 
 test("username credentials use an internal Firebase identifier and allow first-admin signup", () => {

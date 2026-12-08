@@ -4,7 +4,7 @@ import { listProfiles, readAccountProfile, requireAccount } from "../account/acc
 import {
   changeDefaultLevels, defaultLevels, exerciseWorkoutsForEditor, memberAssignments, memberProgress, planCalendar,
   readTrainerLevels, requiredStepDays, setMemberLevel,
-} from "../programme/programme_module.js";
+} from "../programme/programme_module.js?v=custom-workouts-1";
 import { removeAccount } from "./infrastructure/admin_repository.js";
 
 async function requireAdmin() {

@@ -7,7 +7,7 @@ import {
 import {
   assignMemberPlan, defaultLevels, effectiveCoachPlan, exerciseWorkoutsForEditor,
   memberAssignments, memberProgress, planCalendar, readTrainerLevels, requiredStepDays, validId, versionAt,
-} from "../programme/programme_module.js?v=coach-tabs-1";
+} from "../programme/programme_module.js?v=custom-workouts-1";
 import { listPlans, readSavedPlan, updateSavedPlan } from "./infrastructure/coach_plan_repository.js";
 
 const tracks = ["diet", "exercise"];

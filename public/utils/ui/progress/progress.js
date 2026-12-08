@@ -31,7 +31,7 @@ function el(tag, text, className = "") {
   return node;
 }
 
-export const workoutCategories = { cardio: "Cardio", strength: "Strength training" };
+export const workoutCategories = { cardio: "Cardio", strength: "Strength training", custom: "Custom" };
 
 export function workoutDetails(workout) {
   return [workout.minutes && `${workout.minutes} min`,

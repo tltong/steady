@@ -1,9 +1,9 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
-import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=coach-plans-1";
-import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js";
+import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=custom-workouts-1";
+import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js?v=custom-workouts-1";
 import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-delete-1";
-import { coachDashboard } from "/features/coaches/coaches_module.js?v=coach-tabs-1";
-import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=meal-review-details-1";
+import { coachDashboard } from "/features/coaches/coaches_module.js?v=custom-workouts-1";
+import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
 
 const outlet = document.querySelector("#trainer-content");
 const nav = document.querySelector("#trainer-nav");
@@ -186,7 +186,7 @@ function showSavedLibraryPlan(screen, track, plan, trainerId, fromStudent, focus
     save: async levels => {
       const updated = await post("/api/trainer", { action: "save-library-plan", track, plan: plan.id,
         revision: plan.revision, name: name.value, levels });
-      showSavedLibraryPlan(screen, track, { ...plan, ...updated, name: name.value.trim(), levels }, trainerId, fromStudent, true);
+      showSavedLibraryPlan(screen, track, updated, trainerId, fromStudent, true);
       const count = updated.updatedStudents;
       message(count ? `Plan saved. Changes apply to ${count} ${count === 1 ? "student" : "students"} on ${date(updated.effectiveWeek, fullDay)}.` : "Plan saved.");
     },
@@ -301,7 +301,7 @@ async function coachPlansPage(screen, track) {
       adopt.disabled = true;
       try {
         const saved = await post("/api/trainer", { action: "save-library-plan", track, plan: null, name: name.value, levels });
-        showSaved({ ...saved, name: name.value.trim(), levels }, "Plan saved.");
+        showSaved(saved, "Plan saved.");
       } finally {
         writing = false;
         adopt.disabled = false;

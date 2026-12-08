@@ -1,9 +1,9 @@
 import { openAccountPage } from "/features/account/account_module.js";
-import { planEditor } from "/utils/ui/plan_editor/plan_editor.js";
+import { planEditor } from "/utils/ui/plan_editor/plan_editor.js?v=custom-workouts-1";
 import { feedback } from "/utils/ui/controls/controls.js";
 import { openCoachMedia, changeCoachMedia } from "/features/coach_media/coach_media_module.js";
-import { weeklyProgress } from "/utils/ui/progress/progress.js?v=meal-review-details-1";
-import { accountAdminRecord, adminAccounts, adminLevels, changeUserLevel, removeUser } from "../../admin_module.js";
+import { weeklyProgress } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
+import { accountAdminRecord, adminAccounts, adminLevels, changeUserLevel, removeUser } from "../../admin_module.js?v=custom-workouts-1";
 
 const content = document.querySelector("#trainer-content");
 const heading = document.querySelector("h1");

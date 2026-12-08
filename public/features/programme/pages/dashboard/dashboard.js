@@ -2,7 +2,7 @@ import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { readCoachLink } from "/features/coach_links/coach_links_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 import { studentPane } from "../../components/member_tools.js?v=pane-loading-1";
-import { progressPane } from "/utils/ui/progress/progress.js?v=dashboard-reads-1";
+import { progressPane, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
 import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=background-saves-2";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=dashboard-reads-1";
@@ -572,12 +572,7 @@ function exerciseRules(plan) {
 }
 
 function workoutMeasures(workout) {
-  return [
-    workout.category === "cardio" ? "Cardio" : workout.category === "strength" ? "Strength training" : "",
-    workout.minutes && `${workout.minutes} min`,
-    workout.sets && (workout.sets === 1 ? "1 set" : `${workout.sets} sets`),
-    workout.reps && (workout.reps === 1 ? "1 rep" : `${workout.reps} reps`),
-  ].filter(Boolean);
+  return [workoutCategories[workout.category], ...workoutDetails(workout)].filter(Boolean);
 }
 
 function workoutCard(workout, days, trainerId) {
@@ -607,13 +602,16 @@ function workoutCard(workout, days, trainerId) {
     gallery.className = "workout-photos";
     for (const [index, id] of workout.photos.entries()) {
       const photo = document.createElement("a");
-      openCoachMedia(trainerId || "oppa", `workout-${id}`).then(url => { if (url) photo.href = url; });
       photo.target = "_blank";
       photo.rel = "noopener";
       const image = document.createElement("img");
-      image.src = photo.href;
       image.alt = `${workout.name} demonstration photo ${index + 1}`;
       image.loading = "lazy";
+      openCoachMedia(trainerId, `workout-${id}`).then(url => {
+        if (!url) return;
+        photo.href = url;
+        image.src = url;
+      });
       photo.append(image);
       gallery.append(photo);
     }

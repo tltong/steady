@@ -1,6 +1,6 @@
 import { el, btn, saveButton, label, field } from "/utils/ui/controls/controls.js";
 
-import { workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
+import { workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
 
 const makeId = () => crypto.randomUUID();
 

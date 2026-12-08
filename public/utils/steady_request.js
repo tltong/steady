@@ -4,7 +4,7 @@ import { calorieReview } from "../features/calorie_review/calorie_review_module.
 import { readCoachLink } from "../features/coach_links/coach_links_module.js";
 import { changeCoachMedia } from "../features/coach_media/coach_media_module.js?v=coach-plans-1";
 import { coachMessages } from "../features/coach_messages/coach_messages_module.js?v=dashboard-reads-1";
-import { trainer } from "../features/coaches/coaches_module.js?v=coach-plans-1";
+import { trainer } from "../features/coaches/coaches_module.js?v=custom-workouts-1";
 import { calorieReviewDiet, datesOfWeek, planCalendar, programme, progress, weight, welcome } from "../features/programme/programme_module.js?v=dashboard-reads-1";
 
 async function perform(path, method, body, query) {
