@@ -1,6 +1,6 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=custom-workouts-1";
-import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js?v=custom-workouts-1";
+import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js?v=optional-workout-photos-1";
 import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-delete-1";
 import { coachDashboard } from "/features/coaches/coaches_module.js?v=custom-workouts-1";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
@@ -319,7 +319,7 @@ async function coachPlansPage(screen, track) {
     use(defaults);
     if (!name.value) name.value = `Default ${track} plan`;
     clear.hidden = false;
-    message(track === "exercise" ? "Default plan loaded. Add any missing workout links, instructions, and photos before saving."
+    message(track === "exercise" ? "Default plan loaded. Add any missing workout links and instructions before saving."
       : "Default plan loaded. You can edit the rules and weekly targets before saving.");
   }));
   const actions = el("div", undefined, "trainer-row-actions");

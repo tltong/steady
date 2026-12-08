@@ -1,5 +1,5 @@
 import { openAccountPage } from "/features/account/account_module.js";
-import { planEditor } from "/utils/ui/plan_editor/plan_editor.js?v=custom-workouts-1";
+import { planEditor } from "/utils/ui/plan_editor/plan_editor.js?v=optional-workout-photos-1";
 import { feedback } from "/utils/ui/controls/controls.js";
 import { openCoachMedia, changeCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { weeklyProgress } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
