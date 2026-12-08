@@ -1,4 +1,4 @@
-import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=background-saves-1";
+import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=background-saves-2";
 import { planCalendar } from "/features/programme/programme_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 
@@ -184,14 +184,21 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
     onSavingChange();
   }
 
-  function refreshMealControls(index) {
+  function refreshMealControls(index, unskipped = false) {
     if (!dialog.open || busy) return;
     if (step === "overview" && content.querySelector(".calorie-summary")) updateOverview();
-    if (step === index && content.querySelector("#calorie-meal-note")) mealPage(index, true);
+    const note = content.querySelector("#calorie-meal-note");
+    if (step !== index || !note) return;
+    if (unskipped) {
+      // Keep the enabled photo picker in place if the member is choosing a file.
+      note.disabled = false;
+      content.querySelector(".calorie-skip input").disabled = false;
+    } else mealPage(index, true);
   }
 
   function queueMealSave(index, change) {
-    if (pendingMeals.has(index)) return;
+    const previous = pendingMeals.get(index);
+    if (previous && !previous.unskipping) return;
     failedMeals.delete(index);
     pendingMeals.set(index, change);
     showMealSaveFeedback();
@@ -206,16 +213,18 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
         await change.save();
       } catch (problem) {
         draftNeedsReload ||= problem.status === 409;
-        const detail = problem instanceof TypeError ? "Couldn’t connect. Try again." : problem.message || "Try again.";
-        failedMeals.set(index, { ...change, retryable: problem.status !== 409,
-          error: `${meals[index][1]} couldn’t save. ${detail}` });
-      } finally {
-        pendingMeals.delete(index);
-        showMealSaveFeedback();
-        refreshMealControls(index);
-        if (draftNeedsReload && !pendingMeals.size && dialog.open && !busy &&
-            (content.querySelector(".calorie-summary") || content.querySelector("#calorie-meal-note"))) loadReview();
+        if (pendingMeals.get(index) === change) {
+          const detail = problem instanceof TypeError ? "Couldn’t connect. Try again." : problem.message || "Try again.";
+          failedMeals.set(index, { ...change, retryable: problem.status !== 409,
+            error: `${meals[index][1]} couldn’t save. ${detail}` });
+        }
       }
+      if (pendingMeals.get(index) !== change) return;
+      pendingMeals.delete(index);
+      showMealSaveFeedback();
+      refreshMealControls(index, change.unskipping && !failedMeals.has(index) && !draftNeedsReload);
+      if (draftNeedsReload && !pendingMeals.size && dialog.open && !busy &&
+          (content.querySelector(".calorie-summary") || content.querySelector("#calorie-meal-note"))) loadReview();
     }
     mealQueue = mealQueue.then(save, save);
   }
@@ -418,6 +427,8 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
     const group = draft.groups[index];
     const saving = pendingMeals.get(index);
     const editable = !saving && !draftNeedsReload;
+    const isSkipped = saving?.skipped ?? group.skipped;
+    const canPickPhoto = !draftNeedsReload && (!saving || saving.unskipping) && !isSkipped;
     if (!preserveHeading) transition(name);
     else content.replaceChildren();
 
@@ -431,7 +442,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       const label = removing ? "Removing photo…" : files.length ? "Uploading photos…" : "Saving " + meal + "…";
       const mealNote = note.value.trim();
       queueMealSave(index, {
-        label, week: draft.week, day: draft.day, note: mealNote,
+        label, week: draft.week, day: draft.day, note: mealNote, skipped: updated.skipped,
         async save() {
           const photos = [];
           for (const file of files) {
@@ -457,7 +468,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
 
     const picker = element("input", undefined, {
       id: "calorie-photos", type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true,
-      disabled: !editable || group.skipped || group.ids.length >= 3,
+      disabled: !canPickPhoto || group.ids.length >= 3,
     });
     picker.addEventListener("change", () => {
       const files = [...picker.files];
@@ -467,7 +478,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       if (files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 24_000_000)) {
         return showError("Choose JPG, PNG or WebP photos under 24 MB each.");
       }
-      saveGroup(group, { files });
+      saveGroup({ ...group, skipped: false }, { files });
     });
 
     const list = element("ul", undefined, { className: "calorie-photo-list" });
@@ -481,16 +492,16 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       list.append(item);
     });
     const skipped = element("input", undefined, {
-      type: "checkbox", checked: saving?.skipped ?? group.skipped, disabled: !editable || Boolean(group.ids.length),
+      type: "checkbox", checked: isSkipped, disabled: !editable || Boolean(group.ids.length),
     });
     const skipLabel = element("label", undefined, { className: "calorie-skip" });
     skipLabel.append(skipped, meal === "snacks" ? "No snacks or extra drinks" : "I skipped this meal");
     skipped.addEventListener("change", () => {
       const checked = skipped.checked;
       const mealNote = note.value.trim();
-      if (checked) overviewPage();
       queueMealSave(index, {
-        label: "Saving " + meal + "…", week: draft.week, day: draft.day, note: mealNote, skipped: checked,
+        label: "Saving " + meal + "…", week: draft.week, day: draft.day, note: mealNote,
+        skipped: checked, unskipping: !checked,
         async save() {
           const { draft: saved } = await requestReview({ action: "skip-meal", meal, skipped: checked,
             note: mealNote, revision: draft.revision });
@@ -498,9 +509,10 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
           updateOpenButton();
         },
       });
+      overviewPage();
     });
     leaveMeal = done => {
-      if (editable && note.value.trim() !== startingNote) saveGroup(group, { done });
+      if (!note.disabled && note.value.trim() !== startingNote) saveGroup({ ...group, skipped: isSkipped }, { done });
       else done();
     };
     content.append(element("p", "Photos upload and save when you add them. You can add up to three.", { className: "field-hint" }),

@@ -3,7 +3,7 @@ import { readCoachLink } from "/features/coach_links/coach_links_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 import { studentPane } from "../../components/member_tools.js?v=pane-loading-1";
 import { progressPane } from "/utils/ui/progress/progress.js?v=dashboard-reads-1";
-import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=background-saves-1";
+import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=background-saves-2";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=dashboard-reads-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
@@ -842,7 +842,7 @@ function updateCheckInFeedback() {
   updateControls();
 }
 
-async function saveCheckIn(change, apply, { undo, celebrate = false } = {}) {
+async function saveCheckIn(change, apply, { preview, undo, celebrate = false } = {}) {
   const track = exercise ? "exercise" : "diet";
   const plan = state;
   if (busy || savingCheckIns.has(track) || plan?.state !== "active") return;
@@ -850,6 +850,7 @@ async function saveCheckIn(change, apply, { undo, celebrate = false } = {}) {
   savingCheckIns.add(track);
   checkInErrors.delete(track);
   showPlanError();
+  preview?.();
   updateCheckInFeedback();
   let refreshNeeded = false;
   try {
@@ -978,6 +979,7 @@ counts.addEventListener("click", event => {
 workoutTypes.addEventListener("change", showWorkout);
 
 function updateDietWeek(checked) {
+  const changed = [...daysList.querySelectorAll('input[data-editable="true"]')].filter(input => input.checked !== checked);
   return saveCheckIn({ action: "week", checked }, result => {
     const dates = new Set(result.dates);
     daysList.querySelectorAll("input").forEach(input => {
@@ -987,7 +989,11 @@ function updateDietWeek(checked) {
     dates.forEach(date => updateDietRuleDay(date, rules));
     updateDietWeeklyProgress(state);
     saved.textContent = checked ? "Week updated." : "This week’s check-ins so far are unchecked.";
-  }, { celebrate: checked });
+  }, {
+    preview: () => changed.forEach(input => { input.checked = checked; }),
+    undo: () => changed.forEach(input => { input.checked = !checked; }),
+    celebrate: checked,
+  });
 }
 
 checkWeek.addEventListener("click", () => updateDietWeek(true));
