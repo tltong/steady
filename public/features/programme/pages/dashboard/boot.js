@@ -1,4 +1,4 @@
-import { openAccountPage } from "/features/account/account_module.js";
+import { openAccountPage } from "/features/account/account_module.js?v=fast-session-1";
 
 try {
   const account = await openAccountPage("dashboard");

@@ -1,5 +1,4 @@
-import { accountHomePath, getAccount } from "/features/account/account_module.js?v=saved-session-1";
-import { requestSteady } from "/utils/steady_request.js";
+import { accountAction, accountHomePath, resumeAccountPath } from "/features/account/account_module.js?v=fast-session-1";
 import { coachTeamOptions } from "/utils/ui/coach_team_choices/coach_team_choices.js";
 const dialog = document.querySelector("#account-dialog");
 const accountButton = document.querySelector("#account-button");
@@ -53,21 +52,6 @@ function switchAccountMode(create) {
   usernameInput.focus();
 }
 
-async function requestAccount(action, data = {}) {
-  const response = await requestSteady(`/api/account/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(result.error || "Couldn’t complete that request. Please try again.");
-    error.status = response.status;
-    throw error;
-  }
-  return result;
-}
-
 async function updateAccount(action, data, button) {
   if (busy) return;
   busy = true;
@@ -75,14 +59,17 @@ async function updateAccount(action, data, button) {
   button.disabled = true;
   switchButton.disabled = true;
   try {
-    const account = await requestAccount(action, data);
+    const account = await accountAction(action, data);
     form.reset();
     window.location.replace(accountHomePath(account));
   } catch (error) {
     if (action === "sign-in" && error.status === 401 && dialog.open) {
       switchAccountMode(true);
     }
-    showError(error instanceof TypeError ? "Couldn’t connect. Please try again." : error.message);
+    const offline = error instanceof TypeError || ["unavailable", "deadline-exceeded"].includes(error.code);
+    showError(offline ? "Couldn’t connect. Please try again."
+      : error.code === "permission-denied" ? "You don’t have access to that action."
+      : error.message || "Couldn’t complete that request. Please try again.");
   } finally {
     busy = false;
     button.disabled = false;
@@ -116,10 +103,10 @@ form.addEventListener("submit", event => {
 });
 
 function resumeSession() {
-  return sessionCheck ??= getAccount().catch(() => null).then(account => {
-    if (account) window.location.replace(accountHomePath(account));
+  return sessionCheck ??= resumeAccountPath().catch(() => null).then(path => {
+    if (path) window.location.replace(path);
     else accountButton.hidden = false;
-    return Boolean(account);
+    return Boolean(path);
   }).finally(() => { sessionCheck = undefined; });
 }
 
