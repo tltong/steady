@@ -1,9 +1,8 @@
-import { requestSteady } from "/utils/steady_request.js";
+import { accountAction, accountHomePath, resumeAccountPath } from "/features/account/account_module.js?v=fast-session-1";
+import { coachTeamOptions } from "/utils/ui/coach_team_choices/coach_team_choices.js";
 const dialog = document.querySelector("#account-dialog");
 const accountButton = document.querySelector("#account-button");
-const dashboardLink = document.querySelector("#dashboard-link");
 const homeCreateAccount = document.querySelector("#home-create-account");
-const startPlanLink = document.querySelector("#start-diet-link");
 const form = document.querySelector("#account-form");
 const usernameInput = document.querySelector("#account-username");
 const pinInput = document.querySelector("#account-pin");
@@ -13,10 +12,12 @@ const accountError = document.querySelector("#account-error");
 const trainerSignup = document.querySelector("#trainer-signup");
 const trainerName = document.querySelector("#trainer-display-name");
 const coachChoice = document.querySelector("#account-coach-team");
+coachChoice.append(coachTeamOptions("oppa"));
 
 let creatingAccount = false;
 let busy = false;
 let checkingSession = false;
+let sessionCheck;
 
 function showError(message = "") {
   accountError.textContent = message;
@@ -51,21 +52,6 @@ function switchAccountMode(create) {
   usernameInput.focus();
 }
 
-async function requestAccount(action, data = {}) {
-  const response = await requestSteady(`/api/account/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(result.error || "Couldn’t complete that request. Please try again.");
-    error.status = response.status;
-    throw error;
-  }
-  return result;
-}
-
 async function updateAccount(action, data, button) {
   if (busy) return;
   busy = true;
@@ -73,14 +59,17 @@ async function updateAccount(action, data, button) {
   button.disabled = true;
   switchButton.disabled = true;
   try {
-    await requestAccount(action, data);
+    const account = await accountAction(action, data);
     form.reset();
-    window.location.assign("/dashboard");
+    window.location.replace(accountHomePath(account));
   } catch (error) {
     if (action === "sign-in" && error.status === 401 && dialog.open) {
       switchAccountMode(true);
     }
-    showError(error instanceof TypeError ? "Couldn’t connect. Please try again." : error.message);
+    const offline = error instanceof TypeError || ["unavailable", "deadline-exceeded"].includes(error.code);
+    showError(offline ? "Couldn’t connect. Please try again."
+      : error.code === "permission-denied" ? "You don’t have access to that action."
+      : error.message || "Couldn’t complete that request. Please try again.");
   } finally {
     busy = false;
     button.disabled = false;
@@ -113,43 +102,30 @@ form.addEventListener("submit", event => {
   }, submitButton);
 });
 
-async function refreshAccountNavigation() {
-  const response = await requestSteady("/api/account", { cache: "no-store" }).catch(() => null);
-  const account = response?.ok ? await response.json().catch(() => null) : null;
-  const signedIn = Boolean(account?.username);
-  startPlanLink.textContent = account?.trainer ? "Open coach dashboard" : "Open your plan";
-  dashboardLink.hidden = !signedIn;
-  accountButton.hidden = signedIn;
-  homeCreateAccount.hidden = signedIn;
-  startPlanLink.hidden = !signedIn;
-  return signedIn;
+function resumeSession() {
+  return sessionCheck ??= resumeAccountPath().catch(() => null).then(path => {
+    if (path) window.location.replace(path);
+    else accountButton.hidden = false;
+    return Boolean(path);
+  }).finally(() => { sessionCheck = undefined; });
 }
 
 async function enterDashboard(event) {
-  if (event.currentTarget instanceof HTMLAnchorElement &&
-      (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
-  event.preventDefault();
   if (checkingSession) return;
 
   const create = event.currentTarget === homeCreateAccount;
   checkingSession = true;
   try {
-    if (await refreshAccountNavigation()) {
-      window.location.assign("/dashboard");
-    } else {
-      openAccount(create);
-    }
+    if (!await resumeSession()) openAccount(create);
   } finally {
     checkingSession = false;
   }
 }
 
 accountButton.addEventListener("click", enterDashboard);
-dashboardLink.addEventListener("click", enterDashboard);
 homeCreateAccount.addEventListener("click", enterDashboard);
-startPlanLink.addEventListener("click", enterDashboard);
 
 window.addEventListener("pageshow", event => {
-  if (event.persisted) refreshAccountNavigation();
+  if (event.persisted) void resumeSession();
 });
-refreshAccountNavigation();
+void resumeSession();

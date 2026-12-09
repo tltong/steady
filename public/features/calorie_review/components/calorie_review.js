@@ -1,7 +1,6 @@
-import { draftPhoto } from "/features/calorie_review/calorie_review_module.js";
+import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=background-saves-2";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js";
-import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
+import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 
 const meals = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"],
@@ -13,25 +12,53 @@ const dateFormat = new Intl.DateTimeFormat("en-MY", {
 const kcalFormat = new Intl.NumberFormat("en-MY");
 const formatDate = day => dateFormat.format(new Date(day + "T00:00:00Z"));
 export const kcal = value => kcalFormat.format(value) + " kcal";
-export const estimateRange = estimate => kcalFormat.format(estimate.low) + "–" + kcal(estimate.high);
 
 const outcomes = {
-  below: ["Estimated calorie deficit", "on-track", "Your logged meals appear to be below estimated maintenance for this day."],
-  near: ["Could be near maintenance", "ready", "The food estimate overlaps your estimated maintenance. Portions and preparation can make a difference."],
-  above: ["Estimated above maintenance", "regroup", "Your logged meals appear to be above estimated maintenance for this day."],
+  below: "Estimated calorie deficit",
+  above: "Estimated calorie surplus",
+  near: "At estimated maintenance",
 };
-export const comparisonLabel = status => outcomes[status]?.[0] ?? "";
+const ratings = { good: "Good", medium: "Medium", bad: "Bad" };
+const ratingExplanations = {
+  good: "This rating reflects a varied, balanced mix of foods across the meals reviewed.",
+  medium: "This rating reflects some balanced choices, with room for more variety across the meals reviewed.",
+  bad: "This rating reflects very limited variety or balance across the meals reviewed.",
+};
+export const comparisonLabel = status => outcomes[status] ?? "";
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+const photoOrSizeCaveat = /\b(?:uncertain\w*|unclear|unknown|portions?|(?:serving|food) sizes?|limited (?:evidence|visibility|information)|(?:cannot|can’t|can't|hard to|difficult to) (?:see|tell|judge|know|determine|estimate))\b/i;
 
 function element(tag, text, properties = {}) {
   return Object.assign(document.createElement(tag), text === undefined ? properties : { ...properties, textContent: text });
 }
 
+function reviewComment(text) {
+  return [...sentences.segment(text ?? "")].map(({ segment }) => segment)
+    .filter(sentence => !photoOrSizeCaveat.test(sentence)).join(" ").replace(/\s+/g, " ").trim();
+}
+
 export function calorieReviewComments(estimate) {
   const comments = element("div", undefined, { className: "calorie-review-comments" });
-  for (const [key, label] of [["calorieComment", "Calorie comment"], ["nutritionComment", "Nutrition comment"]]) {
-    if (!estimate[key]) continue;
+  const calories = reviewComment(estimate.calorieComment);
+  if (calories) {
     const section = element("section");
-    section.append(element("h3", label), element("p", estimate[key]));
+    section.append(element("h3", "Calorie comment"), element("p", calories));
+    comments.append(section);
+  }
+  const rating = ratings[estimate.nutritionRating];
+  const nutrition = reviewComment(estimate.nutritionComment) || ratingExplanations[estimate.nutritionRating];
+  const suggestion = estimate.nutritionSuggestion?.trim() || (estimate.meals?.some(meal => !meal.skipped && !meal.invalid)
+    ? "At your next meal, try including a vegetable, a protein source, and a whole grain or another high-fibre food." : "");
+  if (rating || nutrition) {
+    const section = element("section");
+    section.append(element("h3", rating ? "Nutrition balance · " + rating : "Nutrition balance"));
+    if (rating) section.append(element("h4", "Why this rating"));
+    if (nutrition) section.append(element("p", nutrition));
+    comments.append(section);
+  }
+  if (suggestion) {
+    const section = element("section");
+    section.append(element("h3", "Improvement suggestion"), element("p", suggestion));
     comments.append(section);
   }
   comments.hidden = !comments.childElementCount;
@@ -99,19 +126,37 @@ async function requestReview(body, path = "/api/calorie-reviews") {
   return data;
 }
 
-export function calorieReviewWizard(openProgress) {
+export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewChange, onSavingChange }) {
   const card = document.querySelector("#calorie-review-card");
+  const open = card.querySelector("button");
+  const progress = card.querySelector(".calorie-estimate-progress");
+  const estimateError = card.querySelector('[role="alert"]');
   const dialog = document.querySelector("#calorie-review-dialog");
   const title = dialog.querySelector("h2");
   const content = dialog.querySelector(".calorie-fields");
   const error = dialog.querySelector('[role="alert"]');
   const status = dialog.querySelector('[role="status"]');
+  const dialogProgress = dialog.querySelector(".calorie-dialog-progress");
   const close = dialog.querySelector(".account-close");
+  const backgroundStatus = document.querySelector("#meal-saving");
+  const backgroundLabel = document.querySelector("#meal-saving-label");
+  const mealErrors = [document.querySelector("#meal-save-error"), document.querySelector("#calorie-meal-save-error")];
+  const retryMeals = [document.querySelector("#retry-meal-saves"), document.querySelector("#calorie-retry-meal-saves")];
+  const photoPreviews = new Map();
+  const pendingMeals = new Map();
+  const failedMeals = new Map();
+  let mealQueue = Promise.resolve();
+  let draftNeedsReload = false;
   let step = "date";
   let draft = freshDraft();
   let info;
-  let profile;
   let review;
+  let cardReview;
+  let watchedWeek;
+  let stopWatching;
+  let submittingWeek;
+  let pending = false;
+  let fromProgress = false;
   let busy = false;
   let leaveMeal;
 
@@ -120,16 +165,132 @@ export function calorieReviewWizard(openProgress) {
     error.hidden = !text;
   }
 
+  function showMealSaveFeedback() {
+    const count = pendingMeals.size;
+    const text = count > 1 ? "Saving meal changes…" : pendingMeals.values().next().value?.label ?? "";
+    backgroundLabel.textContent = text;
+    backgroundStatus.hidden = !count || dialog.open;
+    if (!busy) {
+      status.textContent = text;
+      status.hidden = !count;
+      dialogProgress.hidden = !count;
+    }
+    const failures = [...failedMeals.values()];
+    for (const notice of mealErrors) {
+      notice.textContent = failures.map(entry => entry.error).join(" ");
+      notice.hidden = !failures.length;
+    }
+    for (const retry of retryMeals) retry.hidden = !failures.some(entry => entry.retryable);
+    onSavingChange();
+  }
+
+  function refreshMealControls(index, unskipped = false) {
+    if (!dialog.open || busy) return;
+    if (step === "overview" && content.querySelector(".calorie-summary")) updateOverview();
+    const note = content.querySelector("#calorie-meal-note");
+    if (step !== index || !note) return;
+    if (unskipped) {
+      // Keep the enabled photo picker in place if the member is choosing a file.
+      note.disabled = false;
+      content.querySelector(".calorie-skip input").disabled = false;
+    } else mealPage(index, true);
+  }
+
+  function queueMealSave(index, change) {
+    const previous = pendingMeals.get(index);
+    if (previous && !previous.unskipping) return;
+    failedMeals.delete(index);
+    pendingMeals.set(index, change);
+    showMealSaveFeedback();
+    refreshMealControls(index);
+
+    async function save() {
+      try {
+        if (draftNeedsReload || change.week !== draft.week || change.day !== draft.day ||
+            change.week !== planCalendar(new Date()).monday) {
+          throw Object.assign(new Error("Reopen the review to see the latest meals."), { status: 409 });
+        }
+        await change.save();
+      } catch (problem) {
+        draftNeedsReload ||= problem.status === 409;
+        if (pendingMeals.get(index) === change) {
+          const detail = problem instanceof TypeError ? "Couldn’t connect. Try again." : problem.message || "Try again.";
+          failedMeals.set(index, { ...change, retryable: problem.status !== 409,
+            error: `${meals[index][1]} couldn’t save. ${detail}` });
+        }
+      }
+      if (pendingMeals.get(index) !== change) return;
+      pendingMeals.delete(index);
+      showMealSaveFeedback();
+      refreshMealControls(index, change.unskipping && !failedMeals.has(index) && !draftNeedsReload);
+      if (draftNeedsReload && !pendingMeals.size && dialog.open && !busy &&
+          (content.querySelector(".calorie-summary") || content.querySelector("#calorie-meal-note"))) loadReview();
+    }
+    mealQueue = mealQueue.then(save, save);
+  }
+
+  for (const retry of retryMeals) retry.addEventListener("click", () => {
+    for (const [index, entry] of failedMeals) {
+      if (entry.retryable) queueMealSave(index, entry);
+    }
+  });
+
   function useDraft(saved) {
+    const retained = new Set(saved ? Object.values(saved.meals).flatMap(meal => meal.ids) : []);
+    for (const [id, url] of photoPreviews) {
+      if (retained.has(id)) continue;
+      URL.revokeObjectURL(url);
+      photoPreviews.delete(id);
+    }
     draft = saved ? {
-      day: saved.day, legacyNote: saved.note ?? "", revision: saved.revision,
+      week: saved.week, day: saved.day, legacyNote: saved.note ?? "", revision: saved.revision,
       groups: meals.map(([meal]) => saved.meals[meal]),
     } : freshDraft();
   }
 
   function updateOpenButton() {
-    card.querySelector("button").textContent = review?.estimate ? "View this week’s review"
+    const estimating = pending || Boolean(submittingWeek);
+    const progressFocused = document.activeElement === progress;
+    open.hidden = estimating;
+    progress.hidden = !estimating;
+    open.textContent = cardReview?.estimate ? "View review results"
       : draft.revision ? "Continue food review" : "Open calorie review";
+    if (!estimating && progressFocused && !card.hidden) open.focus({ preventScroll: true });
+  }
+
+  function showEstimateError(message = "") {
+    estimateError.textContent = message;
+    estimateError.hidden = !message;
+  }
+
+  function watchCurrentWeek() {
+    const week = planCalendar(new Date()).monday;
+    if (week === watchedWeek) return;
+    stopWatching?.();
+    watchedWeek = week;
+    cardReview = undefined;
+    pending = false;
+    showEstimateError();
+    updateOpenButton();
+    const failed = () => {
+      if (watchedWeek !== week) return;
+      stopWatching?.();
+      stopWatching = undefined;
+      watchedWeek = undefined;
+      pending = false;
+      updateOpenButton();
+    };
+    observeCalorieReview(week, ({ review: saved, pending: working, error: problem }) => {
+      if (watchedWeek !== week) return;
+      if (pending && saved?.estimateId && saved.estimateId !== cardReview?.estimateId) onReviewChange();
+      cardReview = saved;
+      pending = working === true;
+      showEstimateError(problem);
+      updateOpenButton();
+    }, failed).then(stop => {
+      if (watchedWeek === week) stopWatching = stop;
+      else stop();
+    }, failed);
   }
 
   async function persistDraft(changes = {}, photos = []) {
@@ -168,12 +329,14 @@ export function calorieReviewWizard(openProgress) {
     return button(label, action, "button");
   }
 
-  async function run(label, task, recover) {
+  async function run(label, task, { recover, showProgress = false } = {}) {
     if (busy) return;
     busy = true;
     showError();
     status.textContent = label;
     status.hidden = false;
+    dialogProgress.hidden = !showProgress;
+    if (showProgress) dialogProgress.scrollIntoView({ block: "nearest" });
     content.inert = true;
     close.disabled = true;
     try {
@@ -188,7 +351,20 @@ export function calorieReviewWizard(openProgress) {
       busy = false;
       content.inert = false;
       status.hidden = true;
+      dialogProgress.hidden = true;
       close.disabled = false;
+      showMealSaveFeedback();
+    }
+  }
+
+  async function loadPhotoFile(id, week) {
+    let timeout;
+    try {
+      return await Promise.race([draftPhoto(id, week), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Photo load timed out.")), 12_000);
+      })]);
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -200,44 +376,99 @@ export function calorieReviewWizard(openProgress) {
       labelled("Day reviewed", day), actions(
         ...(draft.revision ? [button("Back", overviewPage)] : []),
         next("Continue to meals", () => run("Saving review day…", async () => {
+          const changed = day.value !== draft.day;
           await persistDraft({ day: day.value });
+          if (changed) failedMeals.clear();
           overviewPage();
-        }, reloadAfterConflict))));
+        }, { recover: reloadAfterConflict }))));
+  }
+
+  function photoPreview(id, week, label) {
+    const image = element("img", undefined, { alt: label, hidden: true });
+    const placeholder = element("p", "Loading photo…", { className: "calorie-preview-placeholder" });
+    const retry = button("Retry preview", loadPhoto);
+    retry.hidden = true;
+    retry.setAttribute("aria-label", "Retry preview for " + label);
+
+    async function loadPhoto() {
+      placeholder.textContent = "Loading photo…";
+      retry.hidden = true;
+      let url = photoPreviews.get(id);
+      try {
+        if (!url) {
+          const blob = await loadPhotoFile(id, week);
+          if (!image.isConnected || !dialog.open) return;
+          url = URL.createObjectURL(blob);
+          photoPreviews.set(id, url);
+        }
+        image.src = url;
+        await image.decode();
+        if (!image.isConnected || !dialog.open) return;
+        image.hidden = false;
+        placeholder.hidden = true;
+      } catch {
+        if (!image.isConnected || !dialog.open) return;
+        if (url && photoPreviews.get(id) === url) {
+          URL.revokeObjectURL(url);
+          photoPreviews.delete(id);
+        }
+        placeholder.textContent = "Preview unavailable";
+        retry.hidden = false;
+      }
+    }
+
+    queueMicrotask(loadPhoto);
+    return [image, placeholder, retry];
   }
 
   function mealPage(index, preserveHeading) {
     step = index;
     const [meal, name] = meals[index];
     const group = draft.groups[index];
+    const saving = pendingMeals.get(index);
+    const editable = !saving && !draftNeedsReload;
+    const isSkipped = saving?.skipped ?? group.skipped;
+    const canPickPhoto = !draftNeedsReload && (!saving || saving.unskipping) && !isSkipped;
     if (!preserveHeading) transition(name);
     else content.replaceChildren();
 
-    const savedNote = group.note ?? "";
+    const startingNote = saving?.note ?? failedMeals.get(index)?.note ?? group.note ?? "";
     const note = element("textarea", undefined, {
-      id: "calorie-meal-note", maxLength: 900, rows: 3, value: savedNote,
+      id: "calorie-meal-note", maxLength: 900, rows: 3, value: startingNote, disabled: !editable,
       placeholder: "Portions, ingredients or drinks for this meal",
     });
-    const saveGroup = async (updated, files = [], target, done = () => mealPage(index, true)) => {
-      await run("Saving " + meal + "…", async () => {
-        const photos = [];
-        for (const file of files) {
-          const url = URL.createObjectURL(file);
-          try {
-            photos.push([meal, await optimizePhoto(url)]);
-          } finally {
-            URL.revokeObjectURL(url);
+    const saveGroup = (updated, { files = [], done } = {}) => {
+      const removing = updated.ids.length < group.ids.length;
+      const label = removing ? "Removing photo…" : files.length ? "Uploading photos…" : "Saving " + meal + "…";
+      const mealNote = note.value.trim();
+      queueMealSave(index, {
+        label, week: draft.week, day: draft.day, note: mealNote, skipped: updated.skipped,
+        async save() {
+          const photos = [];
+          for (const file of files) {
+            const url = URL.createObjectURL(file);
+            try {
+              photos.push([meal, await optimizePhoto(url)]);
+            } finally {
+              URL.revokeObjectURL(url);
+            }
           }
-        }
-        const groups = draft.groups.with(index, { ...updated, note: note.value.trim() });
-        await persistDraft({ groups }, photos);
-        done();
-      }, reloadAfterConflict);
-      if (target) content.querySelector(target)?.focus();
+          const groups = draft.groups.with(index, { ...updated, note: mealNote });
+          await persistDraft({ groups }, photos);
+          if (!dialog.open) return;
+          // The saved IDs follow the order in which the optimized photos were uploaded.
+          const added = draft.groups[index].ids.slice(updated.ids.length);
+          for (const [position, id] of added.entries()) {
+            photoPreviews.set(id, URL.createObjectURL(photos[position][1]));
+          }
+        },
+      });
+      done?.();
     };
 
     const picker = element("input", undefined, {
       id: "calorie-photos", type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true,
-      disabled: group.skipped || group.ids.length >= 3,
+      disabled: !canPickPhoto || group.ids.length >= 3,
     });
     picker.addEventListener("change", () => {
       const files = [...picker.files];
@@ -247,32 +478,42 @@ export function calorieReviewWizard(openProgress) {
       if (files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 24_000_000)) {
         return showError("Choose JPG, PNG or WebP photos under 24 MB each.");
       }
-      saveGroup(group, files, ".calorie-photo-list li:last-child button");
+      saveGroup({ ...group, skipped: false }, { files });
     });
 
     const list = element("ul", undefined, { className: "calorie-photo-list" });
     group.ids.forEach((id, photoIndex) => {
       const item = element("li");
-      const image = element("img", undefined, {
-        alt: name + " photo " + (photoIndex + 1),
-      });
-      draftPhoto(id, planCalendar(new Date()).monday).then(url => { image.src = url; }, () => { image.alt = "Photo unavailable"; });
-      const remove = button("Remove", () => saveGroup({ ...group, ids: group.ids.filter(photo => photo !== id) }, [], "input[type=file]"));
+      const remove = button("Remove", () => saveGroup({ ...group, ids: group.ids.filter(photo => photo !== id) }));
+      remove.disabled = !editable;
       remove.setAttribute("aria-label", "Remove " + meal + " photo " + (photoIndex + 1));
-      item.append(image, remove);
+      remove.dataset.removePhoto = "";
+      item.append(...photoPreview(id, draft.week, name + " photo " + (photoIndex + 1)), remove);
       list.append(item);
     });
-    const skipped = element("input", undefined, { type: "checkbox", checked: group.skipped, disabled: Boolean(group.ids.length) });
+    const skipped = element("input", undefined, {
+      type: "checkbox", checked: isSkipped, disabled: !editable || Boolean(group.ids.length),
+    });
     const skipLabel = element("label", undefined, { className: "calorie-skip" });
     skipLabel.append(skipped, meal === "snacks" ? "No snacks or extra drinks" : "I skipped this meal");
     skipped.addEventListener("change", () => {
       const checked = skipped.checked;
-      skipped.checked = group.skipped;
-      saveGroup({ ...group, skipped: checked }, [], "input[type=checkbox]");
+      const mealNote = note.value.trim();
+      queueMealSave(index, {
+        label: "Saving " + meal + "…", week: draft.week, day: draft.day, note: mealNote,
+        skipped: checked, unskipping: !checked,
+        async save() {
+          const { draft: saved } = await requestReview({ action: "skip-meal", meal, skipped: checked,
+            note: mealNote, revision: draft.revision });
+          useDraft(saved);
+          updateOpenButton();
+        },
+      });
+      overviewPage();
     });
     leaveMeal = done => {
-      if (note.value.trim() === savedNote) done();
-      else saveGroup(group, [], undefined, done);
+      if (!note.disabled && note.value.trim() !== startingNote) saveGroup({ ...group, skipped: isSkipped }, { done });
+      else done();
     };
     content.append(element("p", "Photos upload and save when you add them. You can add up to three.", { className: "field-hint" }),
       labelled("Add " + meal + " photos", picker), list, skipLabel,
@@ -285,6 +526,7 @@ export function calorieReviewWizard(openProgress) {
     const choice = select("calorie-old-note-meal", [["", "Choose a meal"], ...meals], "");
     const form = element("form");
     const move = element("button", "Move note", { type: "submit", className: "account-button" });
+    move.dataset.draftFinalize = "";
     form.append(labelled("Move this note to", choice), actions(move));
     form.addEventListener("submit", event => {
       event.preventDefault();
@@ -296,134 +538,320 @@ export function calorieReviewWizard(openProgress) {
       run("Moving your note…", async () => {
         await persistDraft({ legacyNote: "", groups: draft.groups.with(index, { ...group, note }) });
         overviewPage();
-      }, reloadAfterConflict);
+      }, { recover: reloadAfterConflict });
     });
     section.append(element("summary", "Move a note from your previous draft"), element("p", draft.legacyNote), form);
     return section;
+  }
+
+  function updateOverview() {
+    content.querySelectorAll(".calorie-summary li span").forEach((status, index) => {
+      const group = draft.groups[index];
+      const count = group.ids.length;
+      const description = pendingMeals.has(index) ? "Saving…" : failedMeals.has(index) ? "Save failed"
+        : group.skipped ? "Skipped" : count ? count + (count === 1 ? " photo saved" : " photos saved") : "To add";
+      status.textContent = description + (group.note ? " · Note saved" : "");
+    });
+    content.querySelectorAll("[data-draft-finalize]").forEach(control => {
+      control.disabled = pendingMeals.size > 0 || draftNeedsReload;
+    });
   }
 
   function overviewPage() {
     step = "overview";
     const list = element("ul", undefined, { className: "calorie-summary" });
     meals.forEach(([, name], index) => {
-      const group = draft.groups[index];
-      const count = group.ids.length;
-      const description = group.skipped ? "Skipped" : count ? count + (count === 1 ? " photo saved" : " photos saved") : "To add";
       const line = element("li");
       const open = button(name, () => mealPage(index));
-      line.append(open, element("span", description + (group.note ? " · Note saved" : "")));
+      line.append(open, element("span"));
       list.append(line);
     });
-    const missing = draft.groups.some(group => !group.skipped && !group.ids.length);
-    const hasPhotos = draft.groups.some(group => group.ids.length);
     const estimate = next("Estimate daily calorie intake", () => {
+      const missing = draft.groups.some(group => !group.skipped && !group.ids.length);
+      const hasPhotos = draft.groups.some(group => group.ids.length);
       if (missing || !hasPhotos) return showError("Add at least one photo and mark any meal without photos as skipped.");
-      run("Estimating calories from your photos…", async () => {
-        ({ review } = await requestReview({ action: "estimate", revision: draft.revision }));
-        useDraft(null);
-        updateOpenButton();
-        comparePage();
-      }, reloadAfterConflict);
+      submitEstimate();
     });
+    const changeDay = button("Change day", datePage);
+    estimate.dataset.draftFinalize = changeDay.dataset.draftFinalize = "";
     transition("Your food review", element("p", formatDate(draft.day)), list,
       ...(draft.legacyNote ? [moveLegacyNote()] : []),
-      actions(button("Change day", datePage)),
+      actions(changeDay),
       element("p", "Your photos and meal notes are sent for analysis when you estimate your intake. The result is saved in Progress.", { className: "field-hint" }),
       actions(estimate));
+    updateOverview();
+  }
+
+  async function submitEstimate() {
+    if (submittingWeek || pending || pendingMeals.size || draftNeedsReload) return;
+    const week = planCalendar(new Date()).monday;
+    submittingWeek = week;
+    showEstimateError();
+    updateOpenButton();
+    dialog.close();
+    progress.scrollIntoView({ block: "nearest" });
+    progress.focus({ preventScroll: true });
+    try {
+      const { review: saved } = await requestReview({ action: "estimate", revision: draft.revision });
+      if (week !== planCalendar(new Date()).monday) return;
+      if (saved?.estimateId !== cardReview?.estimateId) onReviewChange();
+      cardReview = saved;
+      pending = false;
+      useDraft(null);
+      failedMeals.clear();
+      showMealSaveFeedback();
+    } catch (problem) {
+      if (week === planCalendar(new Date()).monday && !cardReview) {
+        showEstimateError(problem instanceof TypeError ? "Couldn’t connect. Please try again." : problem.message);
+      }
+    } finally {
+      submittingWeek = undefined;
+      updateOpenButton();
+    }
   }
 
   function intakeSummary() {
     const summary = element("div", undefined, { className: "calorie-total" });
-    summary.append(element("strong", kcal(review.estimate.calories)),
-      element("span", "Estimated intake · Range " + estimateRange(review.estimate)));
+    const { calories, coverage } = review.estimate;
+    if (coverage === "none") summary.append(element("strong", "No calorie estimate available"));
+    else summary.append(element("strong", kcal(calories)),
+      element("span", coverage === "partial" ? "Estimated calories for valid meals only" : "Estimated daily calorie intake"));
     return summary;
   }
 
-  function comparePage() {
-    step = "compare";
-    transition("Check for a calorie deficit?", intakeSummary(),
-      element("p", "Compare your intake with an estimate of the calories you burn in a typical day."),
-      actions(button("Show calories only", () => finish(null)), next("Check my estimate", profilePage)));
-  }
-
   function numberField(id, value, min, max, step) {
-    return element("input", undefined, { id, type: "number", required: true, min, max, step, value: value ?? "" });
+    return element("input", undefined, { id, type: "number", min, max, step, value: value ?? "" });
   }
 
-  function profilePage() {
-    step = "profile";
+  function profilePage(profile) {
     const form = element("form", undefined, { className: "calorie-profile" });
-    const age = numberField("calorie-age", profile.age, 18, 120, 1);
+    const year = Number(review.day.slice(0, 4));
+    const birthYear = numberField("calorie-birth-year", profile.birthYear, year - 120, year - 18, 1);
     const height = numberField("calorie-height", profile.height, 80, 260, 0.1);
     const weight = numberField("calorie-weight", profile.weight, 20, 600, 0.001);
-    const sex = select("calorie-sex", [["", "Choose"], ["female", "Female"], ["male", "Male"]], profile.sex);
-    const activity = select("calorie-activity", [["", "Choose"], ["low", "Low · mostly seated"],
+    const sex = select("calorie-sex", [["", "Leave blank"], ["female", "Female"], ["male", "Male"]], profile.sex);
+    const activity = select("calorie-activity", [["", "Leave blank"], ["low", "Low · mostly seated"],
       ["medium", "Medium · regular walking or exercise"], ["high", "High · very active days"]], profile.activity);
+    sex.required = activity.required = false;
     const submit = element("button", "Compare calories", { className: "button", type: "submit" });
-    const readProfile = () => ({ age: age.valueAsNumber, height: height.valueAsNumber,
-      weight: weight.valueAsNumber, sex: sex.value, activity: activity.value });
+    const fields = [
+      ["birthYear", "Year of birth", birthYear], ["height", "Height in cm", height], ["weight", "Weight in kg", weight],
+      ["sex", "Sex used by the calorie formula", sex], ["activity", "Usual activity level", activity],
+    ];
     form.addEventListener("submit", event => {
       event.preventDefault();
-      profile = readProfile();
-      finish(profile);
+      const missing = fields.filter(([, , field]) => field.value === "");
+      if (missing.length) {
+        showError("Fill in the missing details to compare your calories. " + missing.map(([, label]) => label).join(", ") + ".");
+        missing[0][2].focus();
+        return;
+      }
+      const details = Object.fromEntries(fields.map(([key, , field]) =>
+        [key, field.type === "number" ? field.valueAsNumber : field.value]));
+      saveReview(details);
     });
-    form.append(labelled("Age in years", age), labelled("Height in cm", height), labelled("Weight in kg", weight),
-      labelled("Sex used by the calorie formula", sex), labelled("Usual activity level", activity),
-      actions(button("Back", () => { profile = readProfile(); comparePage(); }), submit));
-    transition("Estimate your maintenance calories",
-      element("p", "Steady saves these details to prefill next week’s review. This comparison is for adults who aren’t pregnant or breastfeeding."),
+    form.append(...fields.map(([, label, field]) => labelled(label, field)),
+      actions(button("Back to report", resultPage), button("Save meal review", () => saveReview(null)), submit));
+    transition("Compare your calories",
+      element("p", "Fill in all five details for a comparison, or save your meal review now. Steady saves submitted details for next time."),
+      element("p", "The comparison is for adults who aren’t pregnant or breastfeeding.", { className: "field-hint" }),
       form);
   }
 
-  function finish(details) {
-    run("Saving your result…", async () => {
-      ({ review } = await requestReview({ week: review.week, profile: details }));
+  function saveReview(profile) {
+    run(profile ? "Saving your comparison…" : "Saving your meal review…", async () => {
+      ({ review } = await requestReview({ week: review.week, profile }));
+      if (review.week === watchedWeek) cardReview = review;
+      onReviewChange();
+      if (profile) resultPage();
+      else dialog.close();
+    }, { showProgress: true });
+  }
+
+  function comparisonSection(comparison) {
+    const section = element("section", undefined, { className: "calorie-total calorie-maintenance" });
+    section.append(element("h3", "Estimated daily required calorie intake"),
+      element("strong", kcal(comparison.maintenance)),
+      element("p", comparisonLabel(comparison.status) + " · " + kcal(Math.abs(comparison.difference))));
+    const projection = {
+      below: "Weight loss if the deficit continues",
+      above: "Weight gain if the surplus continues",
+    }[comparison.status];
+    if (projection) section.append(element("p", "Projection · " + projection));
+    return section;
+  }
+
+  function showMealPhoto(label, preview, id, week) {
+    const viewer = element("dialog", undefined, { className: "account-dialog calorie-photo-viewer" });
+    viewer.setAttribute("aria-label", label);
+    const dismiss = button("×", () => viewer.close(), "account-close");
+    dismiss.setAttribute("aria-label", "Close meal photo");
+    const picture = element("img", undefined, { src: preview, alt: label });
+    const message = element("p", undefined, { className: "field-hint", hidden: true });
+    message.setAttribute("role", "status");
+    const retry = button("Retry full photo", loadFullPhoto);
+    retry.hidden = true;
+    let fullUrl;
+
+    async function loadFullPhoto() {
+      message.textContent = "Loading full photo…";
+      message.hidden = false;
+      retry.hidden = true;
+      let candidate;
+      try {
+        const file = await loadPhotoFile(id, week);
+        if (!viewer.open) return;
+        candidate = URL.createObjectURL(file);
+        const image = new Image();
+        image.src = candidate;
+        await image.decode();
+        if (!viewer.open) return;
+        fullUrl = candidate;
+        picture.src = fullUrl;
+        message.hidden = true;
+      } catch {
+        if (!viewer.open) return;
+        message.textContent = "Couldn’t load the full photo.";
+        retry.hidden = false;
+      } finally {
+        if (candidate && candidate !== fullUrl) URL.revokeObjectURL(candidate);
+      }
+    }
+
+    viewer.append(dismiss, element("h2", label), picture, message, retry);
+    viewer.addEventListener("close", () => {
+      if (fullUrl) URL.revokeObjectURL(fullUrl);
+      viewer.remove();
+    }, { once: true });
+    document.body.append(viewer);
+    viewer.showModal();
+    if (id) void loadFullPhoto();
+  }
+
+  function resultPage() {
+    const { estimate, day, week, estimateId, hasMealPhotos } = review;
+    const comparison = currentCalorieComparison(review.comparison);
+    const thisWeek = week === planCalendar(new Date()).monday;
+    const noona = document.body.dataset.coachTeam === "noona";
+    const photo = element("img", undefined, {
+      className: "calorie-report-coach", src: noona ? "/assets/noona-diet-ready.webp" : "/assets/steady-diet-coach-ready.webp",
+      alt: noona ? "Noona diet coach" : "Oppa diet coach", width: 600, height: 400, decoding: "async",
+    });
+    const list = element("ul", undefined, { className: "calorie-results" });
+    const mealRows = new Map();
+    for (const meal of estimate.meals) {
+      const line = element("li");
+      const result = meal.skipped ? "Skipped" : meal.invalid ? "Invalid evaluation" : kcal(meal.calories);
+      line.append(element("strong", mealLabels[meal.meal] + " · " + result, {
+        className: meal.invalid ? "calorie-meal-invalid" : "",
+      }));
+      if (!meal.skipped) {
+        line.append(element("small", meal.invalid ? "No usable food or drink was identified for this meal." : meal.description));
+        mealRows.set(meal.meal, line);
+      }
+      if (meal.note) line.append(element("small", "Your note · " + meal.note));
+      list.append(line);
+    }
+    const photos = element("div");
+    const message = element("p", undefined, { className: "field-hint" });
+    message.setAttribute("role", "status");
+    const retry = button("Retry meal photos", loadPhotos);
+    photos.append(message, retry);
+
+    async function loadPhotos() {
+      retry.hidden = true;
+      message.textContent = "Loading meal photos…";
+      try {
+        const { meals: saved, originalIds } = await mealReviewPhotos(week, estimateId);
+        if (!photos.isConnected || !dialog.open) return;
+        for (const [meal, row] of mealRows) {
+          const images = saved[meal];
+          if (!images?.length) continue;
+          const gallery = element("ul", undefined, { className: "calorie-photo-list calorie-report-photos" });
+          for (const [index, image] of images.entries()) {
+            const item = element("li");
+            const label = `${mealLabels[meal]} photo ${index + 1}`;
+            const preview = "data:image/webp;base64," + image;
+            const open = button(undefined, () => showMealPhoto(label, preview, originalIds?.[meal]?.[index], week), "calorie-photo-open");
+            open.setAttribute("aria-label", "View " + label);
+            open.setAttribute("aria-haspopup", "dialog");
+            open.append(element("img", undefined, { src: preview, alt: label, decoding: "async", loading: "lazy" }));
+            item.append(open);
+            gallery.append(item);
+          }
+          row.append(gallery);
+        }
+        photos.remove();
+      } catch {
+        message.textContent = "Couldn’t load the meal photos.";
+        retry.hidden = false;
+      }
+    }
+    const compare = button("Compare my calories", () => run("Loading your saved details…", async () => {
+      const { profile } = await requestReview({ action: "profile", week: review.week });
+      profilePage(profile);
+    }, { showProgress: true }));
+    const canDelete = isAdmin && thisWeek && !estimate.coverage;
+    transition("Your food report", photo, element("p", formatDate(day), { className: "field-hint" }),
+      intakeSummary(), ...(estimate.coverage ? [] : [comparison ? comparisonSection(comparison) : compare]),
+      list, ...(hasMealPhotos ? [photos] : []),
+      ...(estimate.coverage && thisWeek ? [element("p", "This week’s review is complete. You can run a new review next week.", { className: "field-hint" })] : []),
+      calorieReviewComments(estimate),
+      actions(button("Done", () => dialog.close()),
+        ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
+        ...(canDelete ? [button("Delete review", confirmDelete)] : [])));
+    if (hasMealPhotos) void loadPhotos();
+  }
+
+  function confirmDelete() {
+    const { week, day, estimateId = null } = review;
+    const remove = next("Delete review", () => run("Deleting your calorie review…", async () => {
+      await requestReview({ action: "delete-review", week, estimateId });
+      onReviewChange();
+      review = cardReview = undefined;
+      pending = false;
+      useDraft(null);
+      step = "date";
+      showEstimateError();
+      updateOpenButton();
+      dialog.close();
+      if (fromProgress) openDiet();
+    }));
+    transition("Delete this calorie review?",
+      element("p", "The saved report, its meal photos and its comparison for " + formatDate(day) +
+        " will be removed. Add meal photos again to create a new estimate for this week."),
+      actions(button("Cancel", resultPage), remove));
+  }
+
+  function openReport(week) {
+    if (dialog.open) return;
+    fromProgress = true;
+    transition("Your food report");
+    dialog.showModal();
+    run("Opening your report…", async () => {
+      ({ review } = await requestReview({ action: "report", week }));
       resultPage();
     });
   }
 
-  function resultPage() {
-    step = "result";
-    const { comparison, estimate, day } = review;
-    const [label, pose, message] = outcomes[comparison?.status] ??
-      ["Your calorie estimate is ready", "building", "You’ve made time to see how your meals add up."];
-    const photo = element("img", undefined, { className: "calorie-coach-photo", alt: "", hidden: true });
-    if (info.team) {
-      const prefix = info.team === "noona" ? "noona-diet" : "steady-diet-coach";
-      renderCoachPhoto(photo, "/assets/" + prefix + "-" + pose + ".webp", (info.team === "noona" ? "Noona" : "Oppa") + " diet coach");
-    }
-    const list = element("ul", undefined, { className: "calorie-results" });
-    for (const meal of estimate.meals) {
-      const line = element("li");
-      line.append(element("strong", mealLabels[meal.meal] + " · " + (meal.skipped ? "Skipped" : kcal(meal.calories))));
-      if (!meal.skipped) line.append(element("small", meal.description));
-      if (meal.note) line.append(element("small", "Your note · " + meal.note));
-      list.append(line);
-    }
-    const comparisonLine = element("p", comparison ? "Estimated maintenance · " + kcal(comparison.maintenance) + " per day" : undefined);
-    comparisonLine.hidden = !comparison;
-    transition(label, photo, element("p", message), element("p", formatDate(day), { className: "field-hint" }),
-      intakeSummary(), comparisonLine, calorieReviewComments(estimate), list,
-      element("p", "This estimate covers the day you reviewed. Your result is saved in Progress.", { className: "field-hint" }),
-      actions(button("Done", () => dialog.close()), next("View Progress", () => { dialog.close(); openProgress(); })));
-  }
-
   function loadReview() {
+    if (pendingMeals.size) return overviewPage();
     run("Opening your review…", async () => {
-      const data = await requestReview();
-      if (info && info.days[0] !== data.days[0]) {
-        step = "date";
-      }
+      const data = await requestReview({ action: "open-review" });
+      if (info && info.days[0] !== data.days[0]) step = "date";
       info = data;
       review = data.review;
+      draftNeedsReload = false;
+      if (data.draft?.week !== draft.week || data.draft?.day !== draft.day) failedMeals.clear();
       useDraft(data.draft);
-      profile = data.profile;
+      if (review) cardReview = review;
+      if (!cardReview) pending = data.pending;
       updateOpenButton();
-      if (review?.finished) resultPage();
-      else if (review) comparePage();
-      else if (data.pending) transition("Your photos are being estimated",
-        element("p", "You can close this window and return once the estimate is ready."), actions(button("Check again", loadReview)));
-      else if (!data.available) transition("Calorie review unavailable",
+      if (review) resultPage();
+      else if (data.pending) {
+        dialog.close();
+        progress.focus({ preventScroll: true });
+      } else if (!data.available) transition("Calorie review unavailable",
         element("p", "Photo estimates are temporarily unavailable."), actions(button("Try again", loadReview)));
       else if (draft.revision && typeof step === "number") mealPage(step);
       else if (draft.revision) overviewPage();
@@ -431,7 +859,19 @@ export function calorieReviewWizard(openProgress) {
     });
   }
 
-  card.querySelector("button").addEventListener("click", () => { dialog.showModal(); loadReview(); });
+  open.addEventListener("click", () => {
+    fromProgress = false;
+    if (cardReview?.estimate) {
+      review = cardReview;
+      dialog.showModal();
+      resultPage();
+    } else {
+      transition("Weekly calorie review");
+      dialog.showModal();
+      loadReview();
+    }
+    showMealSaveFeedback();
+  });
   function exitReview() {
     if (busy) return;
     if (leaveMeal) leaveMeal(() => dialog.close());
@@ -439,9 +879,22 @@ export function calorieReviewWizard(openProgress) {
   }
 
   close.addEventListener("click", exitReview);
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    for (const url of photoPreviews.values()) URL.revokeObjectURL(url);
+    photoPreviews.clear();
+    showMealSaveFeedback();
+  });
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
     exitReview();
   });
-  return diet => { card.hidden = !diet; };
+  return {
+    hasPendingSaves: () => pendingMeals.size > 0,
+    show(diet) {
+      card.hidden = !diet;
+      if (diet) watchCurrentWeek();
+    },
+    openReport,
+  };
 }

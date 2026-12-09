@@ -1,6 +1,6 @@
 import { el, btn, saveButton, label, field } from "/utils/ui/controls/controls.js";
 
-import { workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js";
+import { workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
 
 const makeId = () => crypto.randomUUID();
 
@@ -93,7 +93,7 @@ export function planEditor(track, initial, opts) {
       }));
       gallery.append(entry);
     }
-    section.append(el("p", `Exercise photos · ${photos.length}/4${opts.completeWorkout ? " (at least one required)" : ""}`), gallery);
+    section.append(el("p", `Exercise photos · ${photos.length}/4 (optional)`), gallery);
     if (photos.length === 4) return section;
 
     const picker = field("", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true });
@@ -248,8 +248,6 @@ export function planEditor(track, initial, opts) {
       if (opts.completeWorkout) {
         for (const [index, level] of levels.entries()) {
           if (!level.steps && !level.workouts.length) throw new Error(`Add a step goal or workout to Level ${index + 1}.`);
-          const workout = level.workouts.findIndex(entry => !entry.photos?.length);
-          if (workout >= 0) throw new Error(`Add at least one photo to Level ${index + 1}, workout ${workout + 1}.`);
         }
       }
       await opts.save(levels, starting.value);

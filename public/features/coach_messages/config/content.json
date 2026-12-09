@@ -3,44 +3,6 @@
     "oppa": {
       "diet": {
         "morning": [
-          "/assets/coach-moments/oppa-diet-morning-1.webp",
-          "/assets/coach-moments/oppa-diet-morning-2.webp",
-          "/assets/coach-moments/oppa-diet-morning-3.webp",
-          "/assets/coach-moments/oppa-diet-morning-4.webp",
-          "/assets/coach-moments/oppa-diet-morning-5.webp",
-          "/assets/coach-moments/oppa-diet-morning-6.webp"
-        ],
-        "endearing": [
-          "/assets/coach-moments/oppa-diet-endearing-1.webp",
-          "/assets/coach-moments/oppa-diet-endearing-2.webp",
-          "/assets/coach-moments/oppa-diet-endearing-3.webp",
-          "/assets/coach-moments/oppa-diet-endearing-4.webp",
-          "/assets/coach-moments/oppa-diet-endearing-5.webp",
-          "/assets/coach-moments/oppa-diet-endearing-6.webp"
-        ]
-      },
-      "exercise": {
-        "morning": [
-          "/assets/coach-moments/oppa-exercise-morning-1.webp",
-          "/assets/coach-moments/oppa-exercise-morning-2.webp",
-          "/assets/coach-moments/oppa-exercise-morning-3.webp",
-          "/assets/coach-moments/oppa-exercise-morning-4.webp",
-          "/assets/coach-moments/oppa-exercise-morning-5.webp",
-          "/assets/coach-moments/oppa-exercise-morning-6.webp",
-          "/assets/coach-moments/oppa-exercise-morning-7.webp"
-        ],
-        "endearing": [
-          "/assets/coach-moments/oppa-exercise-endearing-1.webp",
-          "/assets/coach-moments/oppa-exercise-endearing-2.webp",
-          "/assets/coach-moments/oppa-exercise-endearing-3.webp",
-          "/assets/coach-moments/oppa-exercise-endearing-4.webp",
-          "/assets/coach-moments/oppa-exercise-endearing-5.webp"
-        ]
-      }
-    },
-    "noona": {
-      "diet": {
-        "morning": [
           "/assets/coach-moments/noona-diet-morning-1.webp",
           "/assets/coach-moments/noona-diet-morning-2.webp",
           "/assets/coach-moments/noona-diet-morning-3.webp",
@@ -77,8 +39,55 @@
           "/assets/coach-moments/noona-exercise-endearing-7.webp"
         ]
       }
+    },
+    "noona": {
+      "diet": {
+        "morning": [
+          "/assets/coach-moments/oppa-diet-morning-1.webp",
+          "/assets/coach-moments/oppa-diet-morning-2.webp",
+          "/assets/coach-moments/oppa-diet-morning-3.webp",
+          "/assets/coach-moments/oppa-diet-morning-4.webp",
+          "/assets/coach-moments/oppa-diet-morning-5.webp",
+          "/assets/coach-moments/oppa-diet-morning-6.webp"
+        ],
+        "endearing": [
+          "/assets/coach-moments/oppa-diet-endearing-1.webp",
+          "/assets/coach-moments/oppa-diet-endearing-2.webp",
+          "/assets/coach-moments/oppa-diet-endearing-3.webp",
+          "/assets/coach-moments/oppa-diet-endearing-4.webp",
+          "/assets/coach-moments/oppa-diet-endearing-5.webp",
+          "/assets/coach-moments/oppa-diet-endearing-6.webp"
+        ]
+      },
+      "exercise": {
+        "morning": [
+          "/assets/coach-moments/oppa-exercise-morning-1.webp",
+          "/assets/coach-moments/oppa-exercise-morning-2.webp",
+          "/assets/coach-moments/oppa-exercise-morning-3.webp",
+          "/assets/coach-moments/oppa-exercise-morning-4.webp",
+          "/assets/coach-moments/oppa-exercise-morning-5.webp",
+          "/assets/coach-moments/oppa-exercise-morning-6.webp",
+          "/assets/coach-moments/oppa-exercise-morning-7.webp"
+        ],
+        "endearing": [
+          "/assets/coach-moments/oppa-exercise-endearing-1.webp",
+          "/assets/coach-moments/oppa-exercise-endearing-2.webp",
+          "/assets/coach-moments/oppa-exercise-endearing-3.webp",
+          "/assets/coach-moments/oppa-exercise-endearing-4.webp",
+          "/assets/coach-moments/oppa-exercise-endearing-5.webp"
+        ]
+      }
     }
   },
+  "exerciseMorning": [
+    "Good morning. Pick a time for your walk or workout today before the day fills up.",
+    "Start with a few minutes of easy movement. You can build from there once you feel ready.",
+    "A short walk after a meal is one way to fit movement into a busy day.",
+    "If today is a training day, give yourself time to warm up and settle into a comfortable pace.",
+    "A rest day counts too. If it feels good, try an easy walk or a gentle stretch.",
+    "If a longer session feels hard to fit in, split your walking into a few short trips.",
+    "Pick one movement goal you can keep today, even if your schedule changes."
+  ],
   "quotes": [
     {
       "date": "2026-11-28",

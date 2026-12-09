@@ -1,5 +1,5 @@
-import { requestSteady } from "/utils/steady_request.js";
-import { calorieReviewComments, comparisonLabel, estimateRange, kcal } from "/features/calorie_review/calorie_review_module.js";
+import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
+import { calorieReviewComments, comparisonLabel, currentCalorieComparison, kcal } from "/features/calorie_review/calorie_review_module.js?v=meal-photos-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
 const weeksPerPage = 8;
@@ -31,7 +31,7 @@ function el(tag, text, className = "") {
   return node;
 }
 
-export const workoutCategories = { cardio: "Cardio", strength: "Strength training" };
+export const workoutCategories = { cardio: "Cardio", strength: "Strength training", custom: "Custom" };
 
 export function workoutDetails(workout) {
   return [workout.minutes && `${workout.minutes} min`,
@@ -203,28 +203,45 @@ function weightProgress(weeks, startingGrams) {
   return card;
 }
 
-export function calorieHistorySection(reviews) {
+export function calorieHistorySection(reviews, openCalorieReport) {
   const card = section("Weekly calorie review");
   if (!reviews.length) {
     card.append(el("p", "No calorie reviews in this period."));
     return card;
   }
-  for (const [index, { day, estimate, comparison }] of reviews.entries()) {
+  for (const [index, { week, day, estimate, comparison: savedComparison }] of reviews.entries()) {
     if (!estimate) continue;
+    const date = dateFormat.format(dateFrom(day));
+    if (openCalorieReport) {
+      const row = el("div", undefined, "progress-calorie-week progress-calorie-link");
+      const dayLabel = el("time", date);
+      dayLabel.dateTime = day;
+      dayLabel.id = "calorie-report-day-" + week;
+      const view = el("button", "View review results", "account-button");
+      view.type = "button";
+      view.setAttribute("aria-haspopup", "dialog");
+      view.setAttribute("aria-describedby", dayLabel.id);
+      view.addEventListener("click", () => openCalorieReport(week));
+      row.append(dayLabel, view);
+      card.append(row);
+      continue;
+    }
     const result = el("details");
     result.className = "progress-calorie-week";
     result.open = index === 0;
-    result.append(el("summary", `${dateFormat.format(dateFrom(day))} · ${kcal(estimate.calories)} estimated`),
-      el("p", "Estimated range · " + estimateRange(estimate)));
+    const total = estimate.coverage === "none" ? "No calorie estimate" : `${kcal(estimate.calories)} estimated`;
+    const coverage = estimate.coverage === "partial" ? " from valid meals only" : "";
+    result.append(el("summary", `${date} · ${total}${coverage}`));
+    const comparison = estimate.coverage ? null : currentCalorieComparison(savedComparison);
     if (comparison) result.append(el("p", comparisonLabel(comparison.status)),
-      el("p", "Estimated maintenance · " + kcal(comparison.maintenance) + " per day"));
+      el("p", "Estimated daily required calorie intake · " + kcal(comparison.maintenance)));
     result.append(calorieReviewComments(estimate));
     card.append(result);
   }
   return card;
 }
 
-export function weeklyProgress(container, endingWeek, { workoutCategoryInName = false } = {}) {
+export function weeklyProgress(container, endingWeek, { workoutCategoryInName = false, openCalorieReport } = {}) {
   const range = el("div", undefined, "progress-range");
   const dateLabel = el("p");
   dateLabel.id = "progress-dates";
@@ -261,7 +278,7 @@ export function weeklyProgress(container, endingWeek, { workoutCategoryInName = 
     ) : "";
     values.replaceChildren(trackProgress("diet", rows, starts.diet, today),
       trackProgress("exercise", rows, starts.exercise, today, workoutCategoryInName),
-      calorieHistorySection(rows.flatMap(row => row.calories ?? [])),
+      calorieHistorySection(rows.flatMap(row => row.calories ?? []), openCalorieReport),
       ...(withWeight ? [weightProgress(rows, startingGrams)] : []));
   }
 
@@ -277,16 +294,18 @@ export function weeklyProgress(container, endingWeek, { workoutCategoryInName = 
   };
 }
 
-export function progressPane(pane) {
+export function progressPane(pane, openCalorieReport, { reuseMs, canReuse }) {
   const status = pane.querySelector('[role="status"]');
   const error = pane.querySelector('[role="alert"]');
   const timeline = pane.querySelector("#progress-timeline");
-  const renderWeeks = weeklyProgress(timeline);
+  const renderWeeks = weeklyProgress(timeline, undefined, { openCalorieReport });
   const celebration = pane.querySelector("#maintenance-celebration");
   const message = celebration.querySelector("#maintenance-message");
   let portrait = celebration.querySelector("img");
   const retry = pane.querySelector("#progress-retry");
   let loading = false;
+  let freshUntil = 0;
+  let revision = 0;
 
   function renderCelebration(milestone) {
     celebration.hidden = !milestone;
@@ -299,7 +318,8 @@ export function progressPane(pane) {
   }
 
   async function load() {
-    if (loading) return;
+    if (loading || (freshUntil > Date.now() && canReuse())) return;
+    const requested = revision;
     loading = true;
     status.hidden = false;
     error.hidden = retry.hidden = true;
@@ -311,18 +331,29 @@ export function progressPane(pane) {
       }
       if (!response.ok) throw new Error("Couldn’t load your progress. Please try again.");
       const data = await response.json();
+      if (requested !== revision) return;
       renderCelebration(data.celebration);
       renderWeeks(data);
       timeline.hidden = false;
+      freshUntil = Math.min(Date.now() + reuseMs, data.refreshAt ?? 0);
     } catch (problem) {
+      if (requested !== revision) return;
       error.textContent = problem instanceof TypeError ? "Couldn’t connect. Please try again." : "Couldn’t load your progress. Please try again.";
       error.hidden = retry.hidden = false;
     } finally {
       loading = false;
       status.hidden = true;
+      if (requested !== revision && !pane.hidden && !document.hidden) void load();
     }
   }
 
   retry.addEventListener("click", load);
-  return load;
+  return {
+    load,
+    invalidate() {
+      revision += 1;
+      freshUntil = 0;
+      if (!pane.hidden && !document.hidden) void load();
+    },
+  };
 }

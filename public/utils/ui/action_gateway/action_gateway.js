@@ -1,4 +1,4 @@
-import { requestSteady } from "/utils/steady_request.js?v=coach-plans-1";
+import { requestSteady } from "/utils/steady_request.js?v=custom-workouts-1";
 
 export async function api(path, options) {
   const response = await requestSteady(path, options);

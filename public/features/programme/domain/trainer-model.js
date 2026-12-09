@@ -28,12 +28,12 @@ function readRule(raw) {
 }
 function readWorkout(raw, maxSessions) {
     const { id, name, category, minutes, reps, sets, times, link, instructions, photos = [] } = record(raw);
-    if (category !== undefined && category !== "cardio" && category !== "strength")
+    if (category !== undefined && !["cardio", "strength", "custom"].includes(category))
         return null;
     const label = textIn(name, false, 100);
-    const duration = category === "strength" ? undefined : optionalNumber(minutes, 1440);
-    const repCount = category === "cardio" ? undefined : optionalNumber(reps, 10000);
-    const setCount = category === "cardio" ? undefined : optionalNumber(sets, 10000);
+    const duration = category === undefined || category === "cardio" ? optionalNumber(minutes, 1440) : undefined;
+    const repCount = category === undefined || category === "strength" ? optionalNumber(reps, 10000) : undefined;
+    const setCount = category === undefined || category === "strength" ? optionalNumber(sets, 10000) : undefined;
     const frequency = numberIn(times, 1, maxSessions);
     const href = textIn(link, true, 2000);
     const notes = textIn(instructions, true, 2000);

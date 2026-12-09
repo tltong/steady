@@ -1,6 +1,7 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
 import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
+import { coachTeamOptions } from "/utils/ui/coach_team_choices/coach_team_choices.js";
 
 const dateFormat = new Intl.DateTimeFormat("en-MY", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
@@ -28,14 +29,7 @@ function coachTeamCard(info, pane) {
   const card = panel("Steady coach team");
   const form = el("form", undefined, "trainer-form");
   const choices = el("fieldset", undefined, "coach-team-choices");
-  const options = el("div");
-  for (const [team, name] of [["oppa", "Oppa coaches"], ["noona", "Noona coaches"]]) {
-    const input = field(team, { type: "radio", name: "coachTeam", checked: team === info.coachTeam, required: true });
-    const option = el("label");
-    option.append(input, name);
-    options.append(option);
-  }
-  choices.append(el("legend", "Choose a team"), options);
+  choices.append(el("legend", "Choose a team"), coachTeamOptions(info.coachTeam));
   const save = saveButton("Save team");
   form.append(choices, save);
   form.addEventListener("submit", event => {
@@ -250,6 +244,7 @@ function weightPage(data, pane, selected = data.latestWeek) {
     if (!selected) return;
     run("Saving weight…", async () => {
       weightPage(await post("/api/weight", { period: selected, weight: value }), pane, selected);
+      pane.onWeightSaved?.();
       message(value === null ? "Weight entry removed." : "Weight saved.");
     }, control);
   }
@@ -279,10 +274,11 @@ function weightPage(data, pane, selected = data.latestWeek) {
   };
 }
 
-export function studentPane(section, type, updateCoachTeam, updateCoachLink) {
+export function studentPane(section, type, { updateCoachTeam, updateCoachLink, onWeightSaved }) {
   let coachInfo;
   const pane = {
     content: section.querySelector(".dashboard-pane-content"),
+    onWeightSaved,
     ...feedback(section.querySelector('[role="status"]'), section.querySelector('[role="alert"]')),
     saveCoachTeam(info, team) {
       info.coachTeam = team;
@@ -300,6 +296,7 @@ export function studentPane(section, type, updateCoachTeam, updateCoachLink) {
     },
   };
   const retry = section.querySelector("button");
+  const progress = section.querySelector(".dashboard-load-bar");
   const weight = type === "weight";
   let loaded = false;
   let loading = false;
@@ -308,20 +305,25 @@ export function studentPane(section, type, updateCoachTeam, updateCoachLink) {
 
   async function load() {
     loading = true;
+    progress.hidden = false;
     retry.hidden = true;
-    loaded = await pane.run("Loading…", async () => {
-      const previousCoach = coachInfo;
-      const data = await api(weight ? "/api/weight" : "/api/trainer");
-      if (weight) {
-        const range = `${data.firstWeek}/${data.latestWeek}`;
-        if (!loaded || weekRange !== range) weightPage(data, pane, starting ? "start" : data.latestWeek);
-        weekRange = range;
-      } else if (coachInfo === previousCoach) {
-        pane.showCoaches(data);
-      }
-    });
-    loading = false;
-    retry.hidden = loaded;
+    try {
+      loaded = await pane.run(weight ? "Loading your weight…" : "Loading your coaches…", async () => {
+        const previousCoach = coachInfo;
+        const data = await api(weight ? "/api/weight" : "/api/trainer");
+        if (weight) {
+          const range = `${data.firstWeek}/${data.latestWeek}`;
+          if (!loaded || weekRange !== range) weightPage(data, pane, starting ? "start" : data.latestWeek);
+          weekRange = range;
+        } else if (coachInfo === previousCoach) {
+          pane.showCoaches(data);
+        }
+      });
+      retry.hidden = loaded;
+    } finally {
+      progress.hidden = true;
+      loading = false;
+    }
   }
 
   retry.addEventListener("click", load);

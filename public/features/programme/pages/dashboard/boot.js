@@ -1,14 +1,15 @@
-import { openAccountPage } from "/features/account/account_module.js";
-import { readCoachLink } from "/features/coach_links/coach_links_module.js";
+import { openAccountPage } from "/features/account/account_module.js?v=fast-session-1";
 
 try {
   const account = await openAccountPage("dashboard");
   if (account) {
-    document.body.dataset.coachLinked = String(Boolean(await readCoachLink(account.id)));
+    document.body.dataset.admin = String(account.admin);
     document.querySelector("#edit-greeting-name").dataset.greetingName = account.greetingName;
-    await import("./dashboard.js");
+    const { initializeDashboard } = await import("./dashboard.js?v=pane-check-ins-1");
+    initializeDashboard(account);
   }
 } catch {
+  document.querySelector("#diet-loading").hidden = true;
   const error = document.querySelector("#dashboard-error");
   error.textContent = "Couldn’t open your plan. Reload to try again.";
   error.hidden = false;

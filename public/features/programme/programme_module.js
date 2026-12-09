@@ -1,4 +1,5 @@
 import { requireAccount, setOnboarding } from "../account/account_module.js";
+import { currentUser } from "../../utils/firebase/auth.js";
 import { coachProfileFor, readCoachLink, readCoachLinkHistory } from "../coach_links/coach_links_module.js";
 import { readCalorieReviews } from "../calorie_review/calorie_review_module.js";
 import { programmeCommitments } from "./application/commitments.js";
@@ -9,19 +10,19 @@ import { videosFor } from "./domain/exercise-videos.js";
 import { levelsFor } from "./domain/levels.js";
 import { progressReport } from "./domain/progress.js";
 import { dietTimeline, exerciseTimeline, inMaintenance } from "./domain/timeline.js";
-import { readTrainerLevels } from "./domain/trainer-model.js";
+import { readTrainerLevels, validId } from "./domain/trainer-model.js?v=custom-workouts-1";
 import {
   readAssignments, readAssignmentsForLink, readDatedRecords, readLevels, readOverrides, readPlan, readWeightEntries,
-  saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking,
-} from "./infrastructure/programme_repository.js?v=coach-tabs-1";
+  saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking, updateTrackingRecords,
+} from "./infrastructure/programme_repository.js?v=pane-check-ins-1";
 
-export { isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
+export { datesOfWeek, isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
 export { emptyExerciseWeek, exerciseTargetDays } from "./domain/exercise-goals.js";
 export { noonaCoaches } from "./domain/noona_coaches.js";
 
 const tracks = ["diet", "exercise"];
 const isTrack = value => tracks.includes(value);
-export { readTrainerLevels, validId } from "./domain/trainer-model.js";
+export { readTrainerLevels, validId };
 export { exerciseWorkoutsForEditor, requiredStepDays } from "./domain/exercise-goals.js";
 export { addDays } from "./domain/diet-calendar.js";
 export { effectiveCoachPlan, versionAt } from "./domain/timeline.js";
@@ -68,6 +69,24 @@ async function getHistory(uid, { plan, calendar, settings, versions, overrides, 
   return exerciseTimeline({ startDate: commitment.start }, calendar.monday, weeks, workouts, ...args);
 }
 
+export async function calorieReviewDiet(uid, now, { draftOnly = false } = {}) {
+  if (draftOnly) {
+    const { monday, today } = planCalendar(now);
+    const commitment = (await readPlan(uid))?.diet;
+    if (!commitment || commitment.start > today) return null;
+    return { days: datesOfWeek(monday).filter(day => day >= commitment.start && day <= today) };
+  }
+  const state = await context(uid, now);
+  const commitment = state.plan.diet;
+  if (state.gates.diet || !commitment || commitment.start > state.calendar.today) return null;
+  const frame = (await getHistory(uid, state, "diet")).at(-1);
+  if (!frame?.rules.length) return null;
+  return {
+    revision: commitment.revision,
+    days: frame.days.filter(day => day.date <= state.calendar.today).map(day => day.date),
+  };
+}
+
 async function showPlan(uid, state, track) {
   const { plan, calendar, gates, link } = state;
   const { today, firstMonday, refreshIn } = calendar;
@@ -79,7 +98,7 @@ async function showPlan(uid, state, track) {
   if (start > today) {
     return { state: "scheduled", start, revision, refreshIn, linked };
   }
-  const [diet, exercise] = await Promise.all(tracks.map(kind => getHistory(uid, state, kind)));
+  const [diet, exercise] = await (state.histories ??= Promise.all(tracks.map(kind => getHistory(uid, state, kind))));
   const frame = (track === "diet" ? diet : exercise).at(-1);
   if (!frame) throw new Error("Your plan is temporarily unavailable.");
   if (track === "diet" && !frame.rules.length) return { state: "rules-pending", refreshIn, linked };
@@ -95,32 +114,70 @@ async function showPlan(uid, state, track) {
 
 const conflict = message => Object.assign(new Error(message), { status: 409 });
 
+export async function loadMemberPlanSnapshot(memberId, signedInAccount) {
+  const account = signedInAccount ?? await requireAccount();
+  if (account.id !== memberId || (signedInAccount && (await currentUser())?.uid !== memberId)) {
+    throw Object.assign(new Error("Sign in to open your plan."), { status: 401 });
+  }
+  const uid = requireMember(account);
+  const now = new Date();
+  const state = await context(uid, now);
+  return {
+    linked: Boolean(state.link),
+    refreshAt: now.getTime() + state.calendar.refreshIn,
+    async read(track) {
+      if (!isTrack(track)) throw new Error("Choose a plan.");
+      if ((await currentUser())?.uid !== uid) {
+        throw Object.assign(new Error("Sign in to open your plan."), { status: 401 });
+      }
+      return showPlan(uid, state, track);
+    },
+  };
+}
+
+function writeDietCheckIns(uid, plan, changes, days) {
+  const ruleCodes = plan.rules.map(rule => rule.code);
+  const byDate = new Map();
+  for (const { action, date, checked, rule } of changes) {
+    if (action !== "day" || typeof checked !== "boolean" || !days.includes(date)) {
+      throw new Error("Choose today or an earlier day this week.");
+    }
+    if (rule !== undefined && !ruleCodes.includes(rule)) throw new Error("Choose one of this week’s diet rules.");
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push({ checked, rule });
+  }
+  const selected = [...byDate.keys()];
+  return updateTracking(uid, plan.revision, "diet", "dietDays", selected, records => selected.map((date, index) => {
+    const codes = new Set(checkedDietRules(records[index], plan.rules));
+    let completed = records[index]?.completed ?? false;
+    for (const { checked, rule } of byDate.get(date)) {
+      completed = checked;
+      if (rule === undefined) {
+        codes.clear();
+        if (checked) ruleCodes.forEach(code => codes.add(code));
+      } else if (checked) codes.add(rule);
+      else codes.delete(rule);
+    }
+    return { date, checkedRules: Object.fromEntries([...codes].map(code => [code, true])),
+      completed: ruleCodes.length ? codes.size === ruleCodes.length : completed };
+  }));
+}
+
 async function changeDiet(uid, plan, change, today) {
   const days = datesOfWeek(plan.week).filter(date => date <= today);
+  if (change.action === "check-ins") return writeDietCheckIns(uid, plan, change.changes, days);
   const selected = change.action === "week" ? days : [change.date];
   const checked = change.action === "week" ? change.checked ?? true : change.checked;
-  if (!["day", "week"].includes(change.action) || typeof checked !== "boolean" || selected.some(date => !days.includes(date))) {
-    throw new Error("Choose today or an earlier day this week.");
-  }
-  const ruleCodes = plan.rules.map(rule => rule.code);
-  if (change.rule !== undefined && !ruleCodes.includes(change.rule)) throw new Error("Choose one of this week’s diet rules.");
-  const [result] = await updateTracking(uid, plan.revision, "diet", "dietDays", selected, records =>
-    selected.map((date, index) => {
-      const codes = change.rule === undefined ? new Set(checked ? ruleCodes : []) : new Set(checkedDietRules(records[index], plan.rules));
-      if (change.rule !== undefined) {
-        if (checked) codes.add(change.rule);
-        else codes.delete(change.rule);
-      }
-      const completed = ruleCodes.length ? codes.size === ruleCodes.length : checked;
-      return { date, checkedRules: Object.fromEntries([...codes].map(code => [code, true])), completed };
-    }));
+  const [result] = await writeDietCheckIns(uid, plan, selected.map(date => ({
+    action: change.action === "week" ? "day" : change.action, date, checked, rule: change.rule,
+  })), days);
   if (change.action === "week") return { dates: selected };
   if (change.rule === undefined) return { date: change.date, checked };
   return { date: change.date, checkedRules: Object.keys(result.checkedRules), completed: result.completed };
 }
 
-async function changeExercise(uid, plan, change, today) {
-  const { action, date, metric, checked, session, workout, delta } = change;
+function exerciseCheckInRecord(plan, change, today, batch) {
+  const { action, date, metric, checked, session, workout, delta, expected, value } = change;
   const custom = plan.customExercise;
   const index = datesOfWeek(plan.week).indexOf(date);
   if (action === "workout") {
@@ -129,12 +186,12 @@ async function changeExercise(uid, plan, change, today) {
         typeof checked !== "boolean" || index < 0 || date > today) {
       throw new Error("Choose an assigned workout session and a date from this week.");
     }
-    await updateTracking(uid, plan.revision, "exercise", "workouts", [`${plan.week}-${workout}-${session}`],
-      () => [checked ? { week: plan.week, workout, session, date } : null]);
-    return showPlan(uid, await context(uid), "exercise");
+    return ["workouts", `${plan.week}-${workout}-${session}`];
   }
   if (action === "count") {
-    if (custom || metric !== "workouts" || ![1, -1].includes(delta)) throw new Error("Add or remove one session at a time.");
+    const valid = batch ? [expected, value].every(number => Number.isInteger(number) && number >= 0 && number <= 10000)
+      : [1, -1].includes(delta);
+    if (custom || metric !== "workouts" || !valid) throw new Error("Choose a valid workout count.");
   } else if (action !== "day" || !["steps", "walks"].includes(metric) || date > today ||
       index < 0 || typeof checked !== "boolean") {
     throw new Error("Choose an activity for today or an earlier day this week.");
@@ -142,14 +199,49 @@ async function changeExercise(uid, plan, change, today) {
       (metric === "steps" && custom && !custom.steps)) {
     throw new Error("That activity is not assigned this week.");
   }
-  const [updated] = await updateTracking(uid, plan.revision, "exercise", "exerciseWeeks", [plan.week], ([record]) => {
-    const current = record ?? { ...emptyExerciseWeek, week: plan.week };
-    const bit = 1 << index;
-    const value = action === "count" ? Math.max(0, current[metric] + delta)
-      : checked ? current[metric] | bit : current[metric] & ~bit;
-    return [{ ...current, [metric]: value }];
-  });
-  return action === "count" ? { value: updated[metric] } : { checked };
+  return ["exerciseWeeks", plan.week];
+}
+
+function updateExerciseRecord(record, week, changes, batch) {
+  if (changes[0].action === "workout") {
+    const { date, checked, workout, session } = changes.at(-1);
+    return checked ? { week, workout, session, date } : null;
+  }
+  const current = { ...(record ?? emptyExerciseWeek), week };
+  const dates = datesOfWeek(week);
+  for (const { action, date, metric, checked, delta, expected, value } of changes) {
+    if (action === "count") {
+      if (batch && current[metric] !== expected && current[metric] !== value) {
+        throw conflict("The workout count changed in another session. Review it and try again.");
+      }
+      current[metric] = batch ? value : Math.max(0, current[metric] + delta);
+    } else {
+      const bit = 1 << dates.indexOf(date);
+      current[metric] = checked ? current[metric] | bit : current[metric] & ~bit;
+    }
+  }
+  return current;
+}
+
+async function changeExercise(uid, plan, change, today) {
+  const batch = change.action === "check-ins";
+  const byRecord = new Map();
+  for (const edit of batch ? change.changes : [change]) {
+    const [kind, key] = exerciseCheckInRecord(plan, edit, today, batch);
+    if (!byRecord.has(key)) byRecord.set(key, { path: [kind, key], changes: [] });
+    byRecord.get(key).changes.push(edit);
+  }
+  const groups = [...byRecord.values()];
+  let updated;
+  // Large default plans can have more workout sessions than a single transaction can save.
+  for (let offset = 0; offset < groups.length; offset += 200) {
+    const group = groups.slice(offset, offset + 200);
+    [updated] = await updateTrackingRecords(uid, plan.revision, "exercise", group.map(entry => entry.path), records =>
+      group.map(({ changes }, index) => updateExerciseRecord(records[index], plan.week, changes, batch)));
+  }
+  if (batch) return;
+  if (change.action === "workout") return showPlan(uid, await context(uid), "exercise");
+  return change.action === "count" ? { value: updated[change.metric] } : { checked: change.checked };
 }
 
 export async function programme(track, change) {
@@ -178,6 +270,16 @@ export async function programme(track, change) {
   if (change.week !== plan.week || ((track === "exercise" || change.revision !== undefined) && change.revision !== plan.revision)) {
     throw conflict("Your plan or week has changed. Please try again.");
   }
+  if (change.action === "check-ins") {
+    if (change.assignmentRevision !== (plan.trainer?.revision ?? null)) throw conflict("Your coach changed this plan. Review it and try again.");
+    if (!Array.isArray(change.changes) || !change.changes.length || change.changes.length > 3000 ||
+        change.changes.some(edit => !edit || typeof edit !== "object") || change.revision !== plan.revision) {
+      throw new Error("Choose valid check-ins for this week.");
+    }
+    if (track === "diet") await changeDiet(uid, plan, change, state.calendar.today);
+    else await changeExercise(uid, plan, change, state.calendar.today);
+    return { saved: true };
+  }
   return track === "diet" ? changeDiet(uid, plan, change, state.calendar.today)
     : changeExercise(uid, plan, change, state.calendar.today);
 }
@@ -186,19 +288,24 @@ function trackingStart(state, track) {
   return state.gates[track] && state.gates[track].state !== "paused" ? null : state.plan[track]?.start ?? null;
 }
 
-export async function memberProgress(uid) {
-  const actor = await requireAccount();
-  const state = await context(uid, new Date(), actor.id === uid);
-  const { monday, today } = state.calendar;
-  const [diet, exercise, weights, calories] = await Promise.all([
-    getHistory(uid, state, "diet"), getHistory(uid, state, "exercise"), readWeightEntries(uid), readCalorieReviews(uid),
+async function buildProgress(uid, persist) {
+  const now = new Date();
+  const [state, weights, calories] = await Promise.all([
+    context(uid, now, persist), readWeightEntries(uid), readCalorieReviews(uid),
   ]);
-  return progressReport(monday, today, state.gates, diet, exercise, weights, calories,
+  const { monday, today } = state.calendar;
+  const [diet, exercise] = await Promise.all(tracks.map(track => getHistory(uid, state, track)));
+  const report = progressReport(monday, today, state.gates, diet, exercise, weights, calories,
     trackingStart(state, "diet"), trackingStart(state, "exercise"));
+  return { ...report, refreshAt: now.getTime() + state.calendar.refreshIn };
+}
+
+export async function memberProgress(uid) {
+  return buildProgress(uid, (await requireAccount()).id === uid);
 }
 
 export async function progress() {
-  return memberProgress(requireMember(await requireAccount()));
+  return buildProgress(requireMember(await requireAccount()), true);
 }
 
 export async function weight(change) {

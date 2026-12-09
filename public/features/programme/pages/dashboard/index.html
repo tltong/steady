@@ -10,10 +10,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css">
-  <script type="module" src="/features/programme/pages/dashboard/boot.js"></script>
+  <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css?v=pane-loading-1">
+  <link rel="stylesheet" href="/utils/ui/coach_team_choices/coach_team_choices.css">
+  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=pane-check-ins-1">
+  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=fast-session-1"></script>
 </head>
-<body data-coach-team="oppa" data-coach-linked="false">
+<body data-coach-team="oppa">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="shell header-inner">
@@ -46,6 +48,19 @@
     </nav>
     <h1 id="dashboard-heading" tabindex="-1">Diet plan</h1>
     <p class="diet-error" id="dashboard-error" role="alert" hidden></p>
+    <p id="check-in-pending" role="status" hidden>Check-ins will save when you switch panes.</p>
+    <div id="check-in-saving" role="status" hidden>
+      <span id="check-in-saving-label">Saving check-ins…</span>
+      <progress class="dashboard-load-bar" aria-labelledby="check-in-saving-label"></progress>
+    </div>
+    <p class="diet-error" id="check-in-save-error" role="alert" hidden></p>
+    <button class="account-button" id="retry-check-ins" type="button" hidden>Retry saving check-ins</button>
+    <div id="meal-saving" role="status" hidden>
+      <span id="meal-saving-label"></span>
+      <progress class="dashboard-load-bar" aria-labelledby="meal-saving-label"></progress>
+    </div>
+    <p class="diet-error" id="meal-save-error" role="alert" hidden></p>
+    <button class="account-button" id="retry-meal-saves" type="button" hidden>Retry meal saves</button>
     <div id="dashboard-gourmet" hidden><template id="gourmet-content">
       <section class="gourmet-intro" aria-labelledby="gourmet-intro-title">
         <img data-oppa-src="/assets/gourmet-coach-intro.webp" data-noona-src="/assets/noona-gourmet-intro.webp" data-noona-alt="Your gourmet coach greets you from her kitchen" width="1080" height="720"
@@ -289,26 +304,34 @@
       </details>
     </template></div>
     <div id="dashboard-coaches" class="trainer-page dashboard-pane" hidden>
-      <p role="status" hidden></p>
+      <p id="dashboard-coaches-status" role="status" hidden></p>
+      <progress class="dashboard-load-bar" aria-labelledby="dashboard-coaches-status" hidden></progress>
       <p class="diet-error" role="alert" hidden></p>
       <button class="account-button" type="button" hidden>Try again</button>
       <div class="dashboard-pane-content"></div>
     </div>
     <div id="dashboard-weight" class="trainer-page dashboard-pane" hidden>
-      <p role="status" hidden></p>
+      <p id="dashboard-weight-status" role="status" hidden></p>
+      <progress class="dashboard-load-bar" aria-labelledby="dashboard-weight-status" hidden></progress>
       <p class="diet-error" role="alert" hidden></p>
       <button class="account-button" type="button" hidden>Try again</button>
       <div class="dashboard-pane-content"></div>
     </div>
     <div id="dashboard-messages" class="dashboard-pane" hidden>
-      <p role="status" hidden></p>
+      <p id="dashboard-messages-status" role="status" hidden>
+        <span id="dashboard-messages-loading-label">Loading your coach messages…</span>
+        <progress class="dashboard-load-bar" aria-labelledby="dashboard-messages-loading-label"></progress>
+      </p>
       <p class="diet-error" role="alert" hidden></p>
       <p id="coach-message-change" class="visually-hidden" role="status"></p>
       <div class="coach-message-history"></div>
       <button class="account-button" type="button" hidden>Older messages</button>
     </div>
     <div id="dashboard-progress" hidden>
-      <p role="status">Loading your progress…</p>
+      <p role="status">
+        <span id="dashboard-progress-loading-label">Loading your progress…</span>
+        <progress class="dashboard-load-bar" aria-labelledby="dashboard-progress-loading-label"></progress>
+      </p>
       <p class="diet-error" role="alert" hidden></p>
       <button class="account-button" id="progress-retry" type="button" hidden>Try again</button>
       <div id="progress-timeline" hidden>
@@ -322,7 +345,10 @@
         </section>
       </div>
     </div>
-    <p id="dashboard-loading" role="status" hidden>Loading your plan…</p>
+    <p id="dashboard-loading" role="status" hidden>
+      <span id="dashboard-loading-label">Loading your plan…</span>
+      <progress class="dashboard-load-bar" aria-labelledby="dashboard-loading-label"></progress>
+    </p>
     <div id="dashboard-programme">
       <p class="programme-stage" id="programme-stage" hidden></p>
       <section class="steady-coach" id="steady-coach" aria-labelledby="steady-coach-title" hidden>
@@ -342,8 +368,16 @@
           <p>Save meal and snack photos as you go, then estimate one day’s calories.</p>
         </div>
         <button class="account-button" type="button" aria-haspopup="dialog">Open calorie review</button>
+        <div class="calorie-estimate-progress" tabindex="-1" hidden>
+          <p id="calorie-estimate-status" role="status">Estimating calories from your photos…</p>
+          <progress aria-labelledby="calorie-estimate-status"></progress>
+        </div>
+        <p class="account-error calorie-estimate-error" role="alert" hidden></p>
       </section>
-      <p id="diet-loading" role="status">Loading your plan…</p>
+      <p id="diet-loading" role="status">
+        <span id="diet-loading-label">Loading your plan…</span>
+        <progress class="dashboard-load-bar" aria-labelledby="diet-loading-label"></progress>
+      </p>
       <form class="diet-panel diet-start" id="diet-start-form" tabindex="-1" hidden>
         <fieldset class="diet-calendar">
           <legend>Start date (Monday)</legend>
@@ -444,9 +478,12 @@
   <dialog class="account-dialog calorie-dialog" id="calorie-review-dialog" aria-labelledby="calorie-dialog-title">
     <button class="account-close" type="button" aria-label="Close calorie review">×</button>
     <h2 id="calorie-dialog-title" tabindex="-1">Weekly calorie review</h2>
-    <p role="status" hidden></p>
+    <p id="calorie-dialog-status" role="status" hidden></p>
+    <progress class="calorie-dialog-progress" aria-labelledby="calorie-dialog-status" hidden></progress>
     <div class="calorie-fields"></div>
     <p class="account-error" role="alert" hidden></p>
+    <p class="account-error" id="calorie-meal-save-error" role="alert" hidden></p>
+    <button class="account-button" id="calorie-retry-meal-saves" type="button" hidden>Retry meal saves</button>
   </dialog>
   <dialog id="coach-moment" class="account-dialog coach-moment" aria-labelledby="coach-moment-title" aria-describedby="coach-moment-quote">
     <form method="dialog">
