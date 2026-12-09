@@ -1,0 +1,51 @@
+name: Verify the live Steady session redirect
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Exact deployed commit SHA
+        required: true
+        type: string
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Compare live session files to the released commit
+        env:
+          EXPECTED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]]
+          site=https://steady-da7ef.web.app
+          download=$(mktemp)
+          check_file() {
+            local route=$1 expected=$2
+            curl --fail --silent --show-error --max-time 20 --retry 2 "$site$route" -o "$download"
+            cmp "$download" "$expected"
+            printf 'Live route matches the release: %s\n' "$route"
+          }
+
+          check_file '/' public/features/account/pages/home/index.html
+          check_file '/dashboard' public/features/programme/pages/dashboard/index.html
+          check_file '/coach' public/features/coaches/pages/coach/index.html
+          check_file '/welcome' public/features/programme/pages/welcome/index.html
+          check_file '/features/account/pages/home/home.js?v=fast-session-1' public/features/account/pages/home/home.js
+          check_file '/features/account/account_module.js?v=fast-session-1' public/features/account/account_module.js
+          check_file '/features/account/infrastructure/account_repository.js?v=fast-session-1' public/features/account/infrastructure/account_repository.js
+          check_file '/features/programme/pages/dashboard/boot.js?v=fast-session-1' public/features/programme/pages/dashboard/boot.js
+          check_file '/features/coaches/pages/coach/boot.js?v=fast-session-1' public/features/coaches/pages/coach/boot.js
+          check_file '/features/programme/pages/welcome/boot.js?v=fast-session-1' public/features/programme/pages/welcome/boot.js
+          check_file '/utils/firebase/auth.js?v=fast-session-1' public/utils/firebase/auth.js
+          check_file '/utils/firebase/crud.js?v=fast-session-1' public/utils/firebase/crud.js
+          check_file '/utils/firebase/firebase_clients.js' public/utils/firebase/firebase_clients.js
+          check_file '/utils/firebase/firebase_services.js' public/utils/firebase/firebase_services.js
+          check_file '/utils/firebase/storage.js' public/utils/firebase/storage.js
