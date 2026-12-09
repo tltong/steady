@@ -34,10 +34,16 @@ export function updatePlan(uid, update) {
 }
 
 export function updateTracking(uid, revision, track, collection, keys, update) {
+  return updateTrackingRecords(uid, revision, track, keys.map(key => [collection, key]), update);
+}
+
+export function updateTrackingRecords(uid, revision, track, entries, update) {
   return transact(async transaction => {
     const plan = await transaction.read(programmePath(uid));
-    if (plan?.[track]?.revision !== revision) throw new Error("Your plan has changed. Please try again.");
-    const paths = keys.map(key => `${revisionPath(uid, revision)}/${collection}/${key}`);
+    if (plan?.[track]?.revision !== revision) {
+      throw Object.assign(new Error("Your plan has changed. Please try again."), { status: 409 });
+    }
+    const paths = entries.map(([collection, key]) => `${revisionPath(uid, revision)}/${collection}/${key}`);
     const records = await Promise.all(paths.map(path => transaction.read(path)));
     const changes = update(records);
     if (!plan[track].logged) transaction.set(programmePath(uid), { ...plan, [track]: { ...plan[track], logged: true } });

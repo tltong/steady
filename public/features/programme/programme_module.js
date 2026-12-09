@@ -13,8 +13,8 @@ import { dietTimeline, exerciseTimeline, inMaintenance } from "./domain/timeline
 import { readTrainerLevels, validId } from "./domain/trainer-model.js?v=custom-workouts-1";
 import {
   readAssignments, readAssignmentsForLink, readDatedRecords, readLevels, readOverrides, readPlan, readWeightEntries,
-  saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking,
-} from "./infrastructure/programme_repository.js?v=coach-tabs-1";
+  saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking, updateTrackingRecords,
+} from "./infrastructure/programme_repository.js?v=pane-check-ins-1";
 
 export { datesOfWeek, isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
 export { emptyExerciseWeek, exerciseTargetDays } from "./domain/exercise-goals.js";
@@ -135,32 +135,49 @@ export async function loadMemberPlanSnapshot(memberId, signedInAccount) {
   };
 }
 
+function writeDietCheckIns(uid, plan, changes, days) {
+  const ruleCodes = plan.rules.map(rule => rule.code);
+  const byDate = new Map();
+  for (const { action, date, checked, rule } of changes) {
+    if (action !== "day" || typeof checked !== "boolean" || !days.includes(date)) {
+      throw new Error("Choose today or an earlier day this week.");
+    }
+    if (rule !== undefined && !ruleCodes.includes(rule)) throw new Error("Choose one of this week’s diet rules.");
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push({ checked, rule });
+  }
+  const selected = [...byDate.keys()];
+  return updateTracking(uid, plan.revision, "diet", "dietDays", selected, records => selected.map((date, index) => {
+    const codes = new Set(checkedDietRules(records[index], plan.rules));
+    let completed = records[index]?.completed ?? false;
+    for (const { checked, rule } of byDate.get(date)) {
+      completed = checked;
+      if (rule === undefined) {
+        codes.clear();
+        if (checked) ruleCodes.forEach(code => codes.add(code));
+      } else if (checked) codes.add(rule);
+      else codes.delete(rule);
+    }
+    return { date, checkedRules: Object.fromEntries([...codes].map(code => [code, true])),
+      completed: ruleCodes.length ? codes.size === ruleCodes.length : completed };
+  }));
+}
+
 async function changeDiet(uid, plan, change, today) {
   const days = datesOfWeek(plan.week).filter(date => date <= today);
+  if (change.action === "check-ins") return writeDietCheckIns(uid, plan, change.changes, days);
   const selected = change.action === "week" ? days : [change.date];
   const checked = change.action === "week" ? change.checked ?? true : change.checked;
-  if (!["day", "week"].includes(change.action) || typeof checked !== "boolean" || selected.some(date => !days.includes(date))) {
-    throw new Error("Choose today or an earlier day this week.");
-  }
-  const ruleCodes = plan.rules.map(rule => rule.code);
-  if (change.rule !== undefined && !ruleCodes.includes(change.rule)) throw new Error("Choose one of this week’s diet rules.");
-  const [result] = await updateTracking(uid, plan.revision, "diet", "dietDays", selected, records =>
-    selected.map((date, index) => {
-      const codes = change.rule === undefined ? new Set(checked ? ruleCodes : []) : new Set(checkedDietRules(records[index], plan.rules));
-      if (change.rule !== undefined) {
-        if (checked) codes.add(change.rule);
-        else codes.delete(change.rule);
-      }
-      const completed = ruleCodes.length ? codes.size === ruleCodes.length : checked;
-      return { date, checkedRules: Object.fromEntries([...codes].map(code => [code, true])), completed };
-    }));
+  const [result] = await writeDietCheckIns(uid, plan, selected.map(date => ({
+    action: change.action === "week" ? "day" : change.action, date, checked, rule: change.rule,
+  })), days);
   if (change.action === "week") return { dates: selected };
   if (change.rule === undefined) return { date: change.date, checked };
   return { date: change.date, checkedRules: Object.keys(result.checkedRules), completed: result.completed };
 }
 
-async function changeExercise(uid, plan, change, today) {
-  const { action, date, metric, checked, session, workout, delta } = change;
+function exerciseCheckInRecord(plan, change, today, batch) {
+  const { action, date, metric, checked, session, workout, delta, expected, value } = change;
   const custom = plan.customExercise;
   const index = datesOfWeek(plan.week).indexOf(date);
   if (action === "workout") {
@@ -169,12 +186,12 @@ async function changeExercise(uid, plan, change, today) {
         typeof checked !== "boolean" || index < 0 || date > today) {
       throw new Error("Choose an assigned workout session and a date from this week.");
     }
-    await updateTracking(uid, plan.revision, "exercise", "workouts", [`${plan.week}-${workout}-${session}`],
-      () => [checked ? { week: plan.week, workout, session, date } : null]);
-    return showPlan(uid, await context(uid), "exercise");
+    return ["workouts", `${plan.week}-${workout}-${session}`];
   }
   if (action === "count") {
-    if (custom || metric !== "workouts" || ![1, -1].includes(delta)) throw new Error("Add or remove one session at a time.");
+    const valid = batch ? [expected, value].every(number => Number.isInteger(number) && number >= 0 && number <= 10000)
+      : [1, -1].includes(delta);
+    if (custom || metric !== "workouts" || !valid) throw new Error("Choose a valid workout count.");
   } else if (action !== "day" || !["steps", "walks"].includes(metric) || date > today ||
       index < 0 || typeof checked !== "boolean") {
     throw new Error("Choose an activity for today or an earlier day this week.");
@@ -182,14 +199,49 @@ async function changeExercise(uid, plan, change, today) {
       (metric === "steps" && custom && !custom.steps)) {
     throw new Error("That activity is not assigned this week.");
   }
-  const [updated] = await updateTracking(uid, plan.revision, "exercise", "exerciseWeeks", [plan.week], ([record]) => {
-    const current = record ?? { ...emptyExerciseWeek, week: plan.week };
-    const bit = 1 << index;
-    const value = action === "count" ? Math.max(0, current[metric] + delta)
-      : checked ? current[metric] | bit : current[metric] & ~bit;
-    return [{ ...current, [metric]: value }];
-  });
-  return action === "count" ? { value: updated[metric] } : { checked };
+  return ["exerciseWeeks", plan.week];
+}
+
+function updateExerciseRecord(record, week, changes, batch) {
+  if (changes[0].action === "workout") {
+    const { date, checked, workout, session } = changes.at(-1);
+    return checked ? { week, workout, session, date } : null;
+  }
+  const current = { ...(record ?? emptyExerciseWeek), week };
+  const dates = datesOfWeek(week);
+  for (const { action, date, metric, checked, delta, expected, value } of changes) {
+    if (action === "count") {
+      if (batch && current[metric] !== expected && current[metric] !== value) {
+        throw conflict("The workout count changed in another session. Review it and try again.");
+      }
+      current[metric] = batch ? value : Math.max(0, current[metric] + delta);
+    } else {
+      const bit = 1 << dates.indexOf(date);
+      current[metric] = checked ? current[metric] | bit : current[metric] & ~bit;
+    }
+  }
+  return current;
+}
+
+async function changeExercise(uid, plan, change, today) {
+  const batch = change.action === "check-ins";
+  const byRecord = new Map();
+  for (const edit of batch ? change.changes : [change]) {
+    const [kind, key] = exerciseCheckInRecord(plan, edit, today, batch);
+    if (!byRecord.has(key)) byRecord.set(key, { path: [kind, key], changes: [] });
+    byRecord.get(key).changes.push(edit);
+  }
+  const groups = [...byRecord.values()];
+  let updated;
+  // Large default plans can have more workout sessions than a single transaction can save.
+  for (let offset = 0; offset < groups.length; offset += 200) {
+    const group = groups.slice(offset, offset + 200);
+    [updated] = await updateTrackingRecords(uid, plan.revision, "exercise", group.map(entry => entry.path), records =>
+      group.map(({ changes }, index) => updateExerciseRecord(records[index], plan.week, changes, batch)));
+  }
+  if (batch) return;
+  if (change.action === "workout") return showPlan(uid, await context(uid), "exercise");
+  return change.action === "count" ? { value: updated[change.metric] } : { checked: change.checked };
 }
 
 export async function programme(track, change) {
@@ -217,6 +269,16 @@ export async function programme(track, change) {
   if (plan.state !== "active") throw conflict("Tracking opens when your plan starts.");
   if (change.week !== plan.week || ((track === "exercise" || change.revision !== undefined) && change.revision !== plan.revision)) {
     throw conflict("Your plan or week has changed. Please try again.");
+  }
+  if (change.action === "check-ins") {
+    if (change.assignmentRevision !== (plan.trainer?.revision ?? null)) throw conflict("Your coach changed this plan. Review it and try again.");
+    if (!Array.isArray(change.changes) || !change.changes.length || change.changes.length > 3000 ||
+        change.changes.some(edit => !edit || typeof edit !== "object") || change.revision !== plan.revision) {
+      throw new Error("Choose valid check-ins for this week.");
+    }
+    if (track === "diet") await changeDiet(uid, plan, change, state.calendar.today);
+    else await changeExercise(uid, plan, change, state.calendar.today);
+    return { saved: true };
   }
   return track === "diet" ? changeDiet(uid, plan, change, state.calendar.today)
     : changeExercise(uid, plan, change, state.calendar.today);

@@ -1,11 +1,11 @@
 import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { readCoachLink } from "/features/coach_links/coach_links_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
+import { requestSteady } from "/utils/steady_request.js?v=pane-check-ins-1";
 import { studentPane } from "../../components/member_tools.js?v=pane-loading-1";
 import { progressPane, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
 import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=background-saves-2";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
-import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=dashboard-reads-1";
+import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=pane-check-ins-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=background-saves-1";
 
@@ -80,8 +80,10 @@ const dashboardError = document.querySelector("#dashboard-error");
 const errorMessage = document.querySelector("#diet-error");
 const retry = document.querySelector("#diet-retry");
 const saved = document.querySelector("#diet-saved");
+const checkInPending = document.querySelector("#check-in-pending");
 const checkInSaving = document.querySelector("#check-in-saving");
 const checkInError = document.querySelector("#check-in-save-error");
+const retryCheckIns = document.querySelector("#retry-check-ins");
 const coach = document.querySelector("#steady-coach");
 let coachPortrait = coach.querySelector("img");
 const coachLine = document.querySelector("#steady-coach-line");
@@ -134,7 +136,8 @@ let renderedCoach;
 let teamRead = 0;
 let programmeRequested = false;
 let reusablePlan;
-const savingCheckIns = new Set();
+const checkInDrafts = new Map();
+const savingCheckIns = new Map();
 const checkInErrors = new Map();
 
 function isProgrammePane() {
@@ -236,9 +239,12 @@ function openProgramme(signedInAccount) {
 }
 
 function openDashboard(url, focus = false, signedInAccount) {
+  const previousPane = currentPane;
   let requested = url.searchParams.get("plan");
   if (requested === "trainer" || requested === "messages" && coachLinked) requested = "coaches";
   currentPane = requested === "exercise" || Object.hasOwn(otherPanes, requested) ? requested : "diet";
+  if (currentPane !== previousPane) void flushCheckIns(previousPane);
+  updateCheckInFeedback();
   const paneTitle = { diet: "Diet plan", exercise: "Exercise plan",
     gourmet: "Gourmet", coaches: "Coaches", weight: "Weight", progress: "Progress", messages: "Coach Messages" }[currentPane];
   heading.textContent = paneTitle;
@@ -293,7 +299,7 @@ function showPlanError(message = "") {
 }
 
 function updateControls() {
-  const trackingBusy = busy || savingCheckIns.has(exercise ? "exercise" : "diet");
+  const trackingBusy = busy || signingOut;
   startPlan.disabled = busy || !selectedMonday;
   calendarPrevious.disabled = busy || state?.state !== "choose" || visibleMonth <= state.firstMonday.slice(0, 7);
   calendarNext.disabled = busy || state?.state !== "choose" || visibleMonth === "9999-12";
@@ -308,7 +314,8 @@ function updateControls() {
   uncheckWeek.disabled = trackingBusy || !inputs.some(input => !input.disabled && input.checked);
   assignedList.querySelectorAll("input, select").forEach(control => { control.disabled = trackingBusy; });
   countButtons.forEach(button => {
-    button.disabled = trackingBusy || (button.dataset.delta === "-1" && !state?.counts?.[button.dataset.metric]);
+    const count = state?.counts?.[button.dataset.metric] ?? 0;
+    button.disabled = trackingBusy || (button.dataset.delta === "-1" ? count === 0 : count >= 10000);
   });
 }
 
@@ -575,13 +582,22 @@ function workoutMeasures(workout) {
   return [workoutCategories[workout.category], ...workoutDetails(workout)].filter(Boolean);
 }
 
+function workoutSessionLabel(session, date) {
+  return `Session ${session} done` + (date ? ` · ${formatDate(date, shortDate)}` : "");
+}
+
+function workoutProgressText(workout) {
+  return [...workoutMeasures(workout), `${workout.sessions.length} / ${workout.times} sessions done`].join(" · ");
+}
+
 function workoutCard(workout, days, trainerId) {
   const card = document.createElement("article");
   card.className = "assigned-workout";
   const heading = document.createElement("h3");
   heading.textContent = workout.name;
   const progress = document.createElement("p");
-  progress.textContent = [...workoutMeasures(workout), `${workout.sessions.length} / ${workout.times} sessions done`].join(" · ");
+  progress.textContent = workoutProgressText(workout);
+  progress.dataset.workoutProgress = "";
   card.append(heading, progress);
   if (workout.instructions) {
     const notes = document.createElement("p");
@@ -637,8 +653,7 @@ function workoutCard(workout, days, trainerId) {
     input.checked = Boolean(existing);
     input.dataset.workout = workout.id;
     input.dataset.session = String(session);
-    if (existing) input.dataset.date = existing.date;
-    label.append(input, existing ? `Session ${session} done · ${formatDate(existing.date, shortDate)}` : `Session ${session} done`);
+    label.append(input, workoutSessionLabel(session, existing?.date));
     sessions.append(label);
   }
   card.append(sessions);
@@ -712,6 +727,7 @@ function showLevelProgress(plan) {
 }
 
 function displayPlan(plan, deadline = Date.now() + Math.max(1000, plan.refreshIn + 250)) {
+  overlayCheckIns(exercise ? "exercise" : "diet", plan);
   state = plan;
   showCalorieReview(currentPane === "diet" && !exercise && (isAdmin || plan.state === "active"));
   programmeStage.hidden = plan.state !== "active" || !plan.levelCount;
@@ -834,39 +850,112 @@ async function runPlanTask(task, undo) {
 }
 
 function updateCheckInFeedback() {
+  const canRetry = [...checkInErrors.values()].some(entry => entry.batch);
+  checkInPending.hidden = !checkInDrafts.has(currentPane);
   checkInSaving.hidden = !savingCheckIns.size;
-  checkInError.textContent = [...checkInErrors.values()].join(" ");
+  checkInError.textContent = [...checkInErrors.values()].map(entry => entry.message).join(" ");
   checkInError.hidden = !checkInErrors.size;
+  retryCheckIns.hidden = !canRetry;
+  if (checkInDrafts.size || savingCheckIns.size || canRetry) window.addEventListener("beforeunload", warnBeforeUnload);
+  else window.removeEventListener("beforeunload", warnBeforeUnload);
   updateControls();
 }
 
-async function saveCheckIn(change, apply, { preview, undo, celebrate = false } = {}) {
-  const track = exercise ? "exercise" : "diet";
-  const plan = state;
-  if (busy || savingCheckIns.has(track) || plan?.state !== "active") return;
-  const isCurrent = () => currentPane === track && state === plan && !busy;
-  savingCheckIns.add(track);
-  checkInErrors.delete(track);
-  showPlanError();
-  preview?.();
-  updateCheckInFeedback();
-  let refreshNeeded = false;
-  try {
-    const result = await planRequest({ ...change, revision: plan.revision, week: plan.week }, `/api/${track}`);
-    if (isCurrent()) apply(result);
-    else refreshNeeded = true;
-    if (celebrate) void requestCoachMoment(track, { showPopup: () => currentPane === track });
-  } catch (error) {
-    if (state === plan) undo?.();
-    refreshNeeded = !isCurrent() || error.status === 409 || change.action === "count";
-    const name = track === "diet" ? "Diet" : "Exercise";
-    checkInErrors.set(track, `${name} check-in couldn’t save. ${error.message || "Try again."}`);
-  } finally {
-    reusablePlan = undefined;
-    savingCheckIns.delete(track);
-    updateCheckInFeedback();
-    if (refreshNeeded && currentPane === track) refreshPlan();
+function sameCheckInPlan(batch, plan) {
+  return batch?.revision === plan.revision && batch?.week === plan.week &&
+    batch?.assignmentRevision === (plan.trainer?.revision ?? null);
+}
+
+function applyCheckIn(plan, edit) {
+  const { action, date, checked, rule, metric, workout, session, value } = edit;
+  if (action === "count") {
+    plan.counts[metric] = value;
+  } else if (action === "workout") {
+    const item = plan.customExercise.workouts.find(item => item.id === workout);
+    item.sessions = item.sessions.filter(entry => entry.session !== session);
+    if (checked) item.sessions.push({ session, date });
+  } else {
+    const day = plan.days.find(day => day.date === date);
+    if (rule === undefined) day[metric ?? "checked"] = checked;
+    else {
+      const rules = new Set(day.checkedRules);
+      if (checked) rules.add(rule);
+      else rules.delete(rule);
+      day.checkedRules = [...rules];
+      day.checked = rules.size === plan.rules.length;
+    }
   }
+}
+
+function overlayCheckIns(track, plan) {
+  if (plan.state !== "active") return;
+  for (const batch of [savingCheckIns.get(track)?.batch, checkInErrors.get(track)?.batch, checkInDrafts.get(track)]) {
+    if (!sameCheckInPlan(batch, plan)) continue;
+    for (const { edit } of batch.changes.values()) applyCheckIn(plan, edit);
+  }
+}
+
+function stageCheckIn(key, edit, before, after) {
+  const track = currentPane;
+  let draft = checkInDrafts.get(track);
+  if (!sameCheckInPlan(draft, state)) {
+    if (draft) checkInErrors.set(track, { message: "The plan or week changed before your earlier check-ins could save." });
+    draft = { week: state.week, revision: state.revision, assignmentRevision: state.trainer?.revision ?? null, changes: new Map() };
+  }
+  const previous = draft.changes.get(key);
+  if (previous) before = previous.before;
+  if (before === after) draft.changes.delete(key);
+  else draft.changes.set(key, { before, edit: edit.action === "count" ? { ...edit, expected: before } : edit });
+  if (draft.changes.size) checkInDrafts.set(track, draft);
+  else checkInDrafts.delete(track);
+  applyCheckIn(state, edit);
+}
+
+function flushCheckIns(track) {
+  const saving = savingCheckIns.get(track);
+  if (saving) return saving.done;
+  const failed = checkInErrors.get(track)?.batch;
+  const batch = failed ?? checkInDrafts.get(track);
+  if (!batch) return Promise.resolve(true);
+  if (!failed) checkInDrafts.delete(track);
+  checkInErrors.delete(track);
+  const job = { batch };
+  savingCheckIns.set(track, job);
+  updateCheckInFeedback();
+  job.done = (async () => {
+    const { changes, ...plan } = batch;
+    const edits = [...changes.values()].map(entry => entry.edit);
+    try {
+      await planRequest({ action: "check-ins", ...plan, changes: edits }, `/api/${track}`);
+      if (edits.some(edit => edit.action === "day" && edit.checked && (track === "diet" || edit.metric === "steps"))) {
+        void requestCoachMoment(track, { showPopup: () => currentPane === track && !signingOut });
+      }
+    } catch (error) {
+      const title = track === "diet" ? "Diet" : "Exercise";
+      checkInErrors.set(track, { message: `${title} check-ins couldn’t save. ${error.message || "Try again."}`,
+        batch: error.status === 409 ? undefined : batch });
+      progressView.invalidate();
+      return false;
+    } finally {
+      reusablePlan = undefined;
+      savingCheckIns.delete(track);
+      updateCheckInFeedback();
+      if (currentPane === track && !signingOut) refreshPlan();
+    }
+    return currentPane !== track || signingOut ? flushCheckIns(track) : true;
+  })();
+  return job.done;
+}
+
+retryCheckIns.addEventListener("click", () => {
+  for (const track of checkInErrors.keys()) {
+    if (checkInErrors.get(track).batch) void flushCheckIns(track);
+  }
+});
+
+function warnBeforeUnload(event) {
+  event.preventDefault();
+  event.returnValue = "";
 }
 
 function refreshPlan(reuse = false, signedInAccount) {
@@ -932,66 +1021,67 @@ startForm.addEventListener("submit", event => {
   });
 });
 
+function stageDayCheckIn(input, checked) {
+  const date = input.value;
+  const { metric, rule } = input.dataset;
+  const day = state.days.find(day => day.date === date);
+  const before = rule ? day.checkedRules.includes(rule) : day[metric ?? "checked"];
+  stageCheckIn(`${date}:${rule ?? metric ?? "day"}`, { action: "day", date, checked, metric, rule }, before, checked);
+  input.checked = checked;
+  return day;
+}
+
 daysList.addEventListener("change", event => {
   const input = event.target;
-  if (!input.matches("input[type=checkbox]")) return;
-  const checked = input.checked;
-  const { metric, rule } = input.dataset;
-  const isExercise = exercise;
-  void saveCheckIn({ action: "day", date: input.value, checked, metric, rule }, result => {
-    if (isExercise) {
-      state.days.find(day => day.date === input.value)[metric] = result.checked;
-      updateExerciseCoach(state);
-    } else {
-      if (rule) updateDietRuleDay(result.date, result.checkedRules);
-      updateDietWeeklyProgress(state);
-    }
-    saved.textContent = rule ? "Rule saved." : "Day saved.";
-  }, { undo: () => { input.checked = !checked; }, celebrate: checked && (!isExercise || metric === "steps") });
+  if (!input.matches('input[type="checkbox"]:enabled') || state?.state !== "active") return;
+  const day = stageDayCheckIn(input, input.checked);
+  if (exercise) updateExerciseCoach(state);
+  else {
+    if (input.dataset.rule) updateDietRuleDay(day.date, day.checkedRules);
+    updateDietWeeklyProgress(state);
+  }
+  updateCheckInFeedback();
 });
 
 assignedList.addEventListener("change", event => {
   const input = event.target;
-  if (!input.matches("input[data-workout]")) return;
-  const { workout, session } = input.dataset;
+  if (!input.matches("input[data-workout]:enabled") || state?.state !== "active") return;
+  const { workout } = input.dataset;
+  const session = Number(input.dataset.session);
+  const item = state.customExercise.workouts.find(item => item.id === workout);
+  const before = item.sessions.find(entry => entry.session === session)?.date ?? null;
   const checked = input.checked;
-  const date = checked ? input.closest(".assigned-workout").querySelector("select").value : input.dataset.date;
-  void saveCheckIn({ action: "workout", workout, session: Number(session), date, checked }, plan => {
-    displayPlan(plan);
-    assignedList.querySelector(`input[data-workout="${workout}"][data-session="${session}"]`)?.focus();
-    saved.textContent = checked ? "Workout saved." : "Workout unchecked.";
-  }, { undo: () => { input.checked = !checked; } });
+  const card = input.closest(".assigned-workout");
+  const date = checked ? card.querySelector("select").value : before;
+  stageCheckIn(`${workout}:${session}`, { action: "workout", workout, session, date, checked }, before, checked ? date : null);
+  input.nextSibling.textContent = workoutSessionLabel(session, checked && date);
+  card.querySelector("[data-workout-progress]").textContent = workoutProgressText(item);
+  updateExerciseCoach(state);
+  updateCheckInFeedback();
 });
 
 counts.addEventListener("click", event => {
   const button = event.target.closest("button[data-metric]");
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || state?.state !== "active") return;
   const { metric, delta } = button.dataset;
-  void saveCheckIn({ action: "count", metric, delta: Number(delta) }, result => {
-    state.counts[metric] = result.value;
-    counts.querySelector(`[data-count="${metric}"]`).value = result.value;
-    updateExerciseCoach(state);
-  });
+  const before = state.counts[metric];
+  const value = before + Number(delta);
+  stageCheckIn(metric, { action: "count", metric, value }, before, value);
+  counts.querySelector(`[data-count="${metric}"]`).value = value;
+  updateExerciseCoach(state);
+  updateCheckInFeedback();
 });
 
 workoutTypes.addEventListener("change", showWorkout);
 
 function updateDietWeek(checked) {
-  const changed = [...daysList.querySelectorAll('input[data-editable="true"]')].filter(input => input.checked !== checked);
-  return saveCheckIn({ action: "week", checked }, result => {
-    const dates = new Set(result.dates);
-    daysList.querySelectorAll("input").forEach(input => {
-      if (dates.has(input.value)) input.checked = checked;
-    });
-    const rules = checked ? state.rules.map(rule => rule.code) : [];
-    dates.forEach(date => updateDietRuleDay(date, rules));
-    updateDietWeeklyProgress(state);
-    saved.textContent = checked ? "Week updated." : "This week’s check-ins so far are unchecked.";
-  }, {
-    preview: () => changed.forEach(input => { input.checked = checked; }),
-    undo: () => changed.forEach(input => { input.checked = !checked; }),
-    celebrate: checked,
-  });
+  const days = new Set();
+  for (const input of daysList.querySelectorAll('input[data-editable="true"]:enabled')) {
+    if (input.checked !== checked) days.add(stageDayCheckIn(input, checked));
+  }
+  for (const day of days) updateDietRuleDay(day.date, day.checkedRules);
+  updateDietWeeklyProgress(state);
+  updateCheckInFeedback();
 }
 
 checkWeek.addEventListener("click", () => updateDietWeek(true));
@@ -1014,6 +1104,9 @@ resetDialog.addEventListener("cancel", event => {
 resetConfirm.addEventListener("click", () => {
   runPlanTask(async () => {
     const plan = await planRequest({ action: "reset-plan", revision: resetRevision });
+    checkInDrafts.clear();
+    checkInErrors.clear();
+    updateCheckInFeedback();
     selectedMonday = undefined;
     displayPlan(plan);
     resetDialog.close();
@@ -1025,9 +1118,11 @@ resetConfirm.addEventListener("click", () => {
 
 signOut.addEventListener("click", async () => {
   signingOut = true;
-  signOut.disabled = true;
+  updateControls();
   dashboardError.hidden = true;
   try {
+    const results = await Promise.all(["diet", "exercise"].map(flushCheckIns));
+    if (!results.every(Boolean)) return;
     await planRequest({}, "/api/account/sign-out");
     window.location.replace("/");
   } catch (error) {

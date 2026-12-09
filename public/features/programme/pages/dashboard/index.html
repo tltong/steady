@@ -12,8 +12,8 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css?v=pane-loading-1">
   <link rel="stylesheet" href="/utils/ui/coach_team_choices/coach_team_choices.css">
-  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=custom-workouts-1">
-  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=custom-workouts-1"></script>
+  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=pane-check-ins-1">
+  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=pane-check-ins-1"></script>
 </head>
 <body data-coach-team="oppa">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -48,11 +48,13 @@
     </nav>
     <h1 id="dashboard-heading" tabindex="-1">Diet plan</h1>
     <p class="diet-error" id="dashboard-error" role="alert" hidden></p>
+    <p id="check-in-pending" role="status" hidden>Check-ins will save when you switch panes.</p>
     <div id="check-in-saving" role="status" hidden>
       <span id="check-in-saving-label">Saving check-ins…</span>
       <progress class="dashboard-load-bar" aria-labelledby="check-in-saving-label"></progress>
     </div>
     <p class="diet-error" id="check-in-save-error" role="alert" hidden></p>
+    <button class="account-button" id="retry-check-ins" type="button" hidden>Retry saving check-ins</button>
     <div id="meal-saving" role="status" hidden>
       <span id="meal-saving-label"></span>
       <progress class="dashboard-load-bar" aria-labelledby="meal-saving-label"></progress>
