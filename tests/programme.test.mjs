@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { datesOfWeek, planCalendar } from "../public/features/programme/domain/diet-calendar.js";
+import { datesOfWeek, isPlanMonday, planCalendar } from "../public/features/programme/domain/diet-calendar.js";
 import { dietTimeline } from "../public/features/programme/domain/timeline.js";
 import { readTrainerLevels } from "../public/features/programme/domain/trainer-model.js";
 import { accountEmail, validateCredentials } from "../public/features/account/domain/account.js";
@@ -22,6 +22,22 @@ test("a six-day diet check-in clears the 80% threshold and advances next Monday"
 test("the plan calendar rolls over on Monday in Malaysia", () => {
   assert.equal(planCalendar(new Date("2026-12-06T15:59:59Z")).monday, "2026-11-30");
   assert.equal(planCalendar(new Date("2026-12-06T16:00:00Z")).monday, "2026-12-07");
+});
+
+test("members can start this Monday through the end of Monday in Malaysia", () => {
+  const sunday = planCalendar(new Date("2026-12-06T15:59:59Z"));
+  const monday = planCalendar(new Date("2026-12-06T16:00:00Z"));
+  const mondayNight = planCalendar(new Date("2026-12-07T15:59:59Z"));
+  const tuesday = planCalendar(new Date("2026-12-07T16:00:00Z"));
+  assert.equal(sunday.firstStartMonday, "2026-12-07");
+  assert.equal(monday.firstStartMonday, "2026-12-07");
+  assert.equal(mondayNight.firstStartMonday, "2026-12-07");
+  assert.equal(tuesday.firstStartMonday, "2026-12-14");
+  assert.equal(isPlanMonday("2026-12-07", monday.firstStartMonday), true);
+  assert.equal(isPlanMonday("2026-12-07", tuesday.firstStartMonday), false);
+  assert.equal(isPlanMonday("2026-12-08", tuesday.firstStartMonday), false);
+  assert.equal(isPlanMonday("2026-12-14", tuesday.firstStartMonday), true);
+  assert.equal(monday.firstMonday, "2026-12-14");
 });
 
 test("custom workouts keep their common fields and need no category-specific measures", () => {

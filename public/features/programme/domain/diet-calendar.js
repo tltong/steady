@@ -34,8 +34,10 @@ export function isPlanMonday(date, firstMonday) {
 export function planCalendar(now) {
     const today = malaysiaDate(now);
     const monday = mondayOf(today);
+    const firstMonday = addDays(monday, daysPerWeek);
+    const firstStartMonday = today === monday ? monday : firstMonday;
     const refreshIn = Date.parse(`${addDays(today, 1)}T00:00:00+08:00`) - now.getTime();
-    return { today, monday, firstMonday: addDays(monday, daysPerWeek), refreshIn };
+    return { today, monday, firstMonday, firstStartMonday, refreshIn };
 }
 export function nextLevelId(levelId, order) {
     return order[order.indexOf(levelId) + 1] ?? levelId;

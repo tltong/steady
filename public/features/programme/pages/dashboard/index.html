@@ -12,8 +12,8 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css?v=pane-loading-1">
   <link rel="stylesheet" href="/utils/ui/coach_team_choices/coach_team_choices.css">
-  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=pane-check-ins-1">
-  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=fast-session-1"></script>
+  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=monday-start-1">
+  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=monday-start-1"></script>
 </head>
 <body data-coach-team="oppa">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -395,7 +395,7 @@
         <button class="button" id="diet-start-plan" type="submit">Start diet and exercise</button>
         <a class="account-button" href="/dashboard?plan=weight&amp;entry=start" data-dashboard-pane="weight">Add starting weight (optional)</a>
       </form>
-      <p class="diet-panel" id="diet-scheduled" hidden></p>
+      <p class="diet-panel" id="diet-scheduled" tabindex="-1" hidden></p>
       <div id="diet-active" hidden>
         <section class="diet-panel diet-poster" id="diet-poster" aria-labelledby="diet-level">
           <div class="diet-poster-heading">
