@@ -1,4 +1,4 @@
-import { requestSteady } from "/utils/steady_request.js";
+import { requestSteady } from "/utils/steady_request.js?v=coach-intro-1";
 import { noonaCoaches } from "/features/programme/programme_module.js";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 
@@ -161,6 +161,11 @@ find("invite-form").addEventListener("submit", event => {
     const { profile } = await request("/api/trainer", { action: "preview", code });
     inviteCode = code;
     find("coach-name").textContent = "Link with " + profile.name + "?";
+    const introduction = find("coach-introduction");
+    introduction.textContent = profile.introduction ?? "";
+    introduction.hidden = !introduction.textContent;
+    introduction.style.whiteSpace = "pre-wrap";
+    introduction.style.overflowWrap = "anywhere";
     renderCoachPhoto(find("preview-photo"), profile.photos[0], "Photo of " + profile.name);
     show(find("confirm"));
   });

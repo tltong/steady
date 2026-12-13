@@ -1,9 +1,9 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
-import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=custom-workouts-1";
+import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=coach-intro-1";
 import { freshLevel, planEditor as sharedPlanEditor } from "/utils/ui/plan_editor/plan_editor.js?v=optional-workout-photos-1";
 import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoachMedia } from "/features/coach_media/coach_media_module.js?v=coach-delete-1";
-import { coachDashboard } from "/features/coaches/coaches_module.js?v=custom-workouts-1";
-import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
+import { COACH_INTRODUCTION_LIMIT, coachDashboard } from "/features/coaches/coaches_module.js?v=coach-intro-1";
+import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=coach-reviews-1";
 
 const outlet = document.querySelector("#trainer-content");
 const nav = document.querySelector("#trainer-nav");
@@ -484,10 +484,24 @@ function poseGenerationIndicator(name) {
 }
 
 function coachNameCard(profile) {
-  const card = panel("Coach name");
+  const card = panel("Coach profile");
   const form = el("form", undefined, "trainer-form");
   const input = field(profile.name, { type: "text", required: true, maxLength: 80, autocomplete: "name" });
-  const save = saveButton("Save coach name");
+  const intro = el("textarea");
+  intro.rows = 4;
+  intro.maxLength = COACH_INTRODUCTION_LIMIT;
+  intro.value = profile.introduction ?? "";
+  intro.setAttribute("aria-describedby", "coach-introduction-count");
+  const count = el("span", "", "trainer-hint");
+  count.id = "coach-introduction-count";
+  const updateCount = () => {
+    count.textContent = intro.value.length + " / " + COACH_INTRODUCTION_LIMIT + " characters";
+  };
+  intro.addEventListener("input", updateCount);
+  updateCount();
+  const introField = label("Self-introduction (optional)", intro);
+  introField.append(count);
+  const save = saveButton("Save coach profile");
   const notice = el("p", undefined, "trainer-hint");
   notice.setAttribute("role", "status");
   notice.hidden = true;
@@ -498,15 +512,21 @@ function coachNameCard(profile) {
   form.addEventListener("submit", event => {
     event.preventDefault();
     const draft = input.value;
-    feedbackState.run("Saving coach name…", async () => {
-      const { name } = await post("/api/trainer", { action: "save-profile-name", displayName: draft });
+    const introDraft = intro.value;
+    feedbackState.run("Saving coach profile…", async () => {
+      const { name, introduction } = await post("/api/trainer", {
+        action: "save-profile-name", displayName: draft, introduction: introDraft,
+      });
       profile.name = name;
       if (input.value === draft) input.value = name;
-      feedbackState.message("Coach name saved.");
+      profile.introduction = introduction;
+      if (intro.value === introDraft) intro.value = introduction;
+      updateCount();
+      feedbackState.message("Coach profile saved.");
     }, save);
   });
-  form.append(label("Coach display name", input), save, notice, error);
-  card.append(el("p", "Students see this name when they preview your invite and on their dashboard after linking."), form);
+  form.append(label("Coach display name", input), introField, save, notice, error);
+  card.append(el("p", "Students see your name and introduction when they enter your invite code."), form);
   return card;
 }
 
@@ -746,7 +766,7 @@ function profilePage(screen, home, nameCard, generationStates = new Map(), focus
   if (focusSlot) indicators.get(focusSlot).element.focus({ preventScroll: true });
 }
 
-function studentProgress(content, progress, week) {
+function studentProgress(content, progress, week, student) {
   if (content.isConnected) document.querySelector("#main").classList.add("progress-dashboard");
   const timeline = el("div");
   if (progress.maintaining) {
@@ -754,7 +774,7 @@ function studentProgress(content, progress, week) {
     milestone.append(el("p", "This student is in Maintenance."));
     timeline.append(milestone);
   }
-  weeklyProgress(timeline, week, { workoutCategoryInName: true })(progress);
+  weeklyProgress(timeline, week, { workoutCategoryInName: true, coachStudent: student })(progress);
   content.append(timeline);
 }
 
@@ -815,7 +835,7 @@ async function studentDetail(screen, student, tab) {
   if (data.greetingName && data.greetingName !== data.username) content.append(el("p", "@" + data.username, "trainer-hint"));
   content.append(nav);
   if (selectedTab === "progress") {
-    studentProgress(content, data.progress, page.searchParams.get("week"));
+    studentProgress(content, data.progress, page.searchParams.get("week"), student);
     return;
   }
   const draft = data[tab];
@@ -888,7 +908,7 @@ function showCoachProfile(screen, home, nameCard = coachNameCard(home.profile)) 
       profilePage(screen, { ...home, profile: { ...home.profile, ...media } }, nameCard);
     } catch {
       bar.hidden = true;
-      notice.textContent = "Couldn’t load your profile files. Your display name and invite code are still available.";
+      notice.textContent = "Couldn’t load your profile files. You can still edit your profile and copy your invite code.";
       retry.hidden = false;
     }
   }

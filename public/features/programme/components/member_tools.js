@@ -1,5 +1,5 @@
 import { el, panel, link, btn, saveButton, label, field, feedback } from "/utils/ui/controls/controls.js";
-import { api, post } from "/utils/ui/action_gateway/action_gateway.js";
+import { api, post } from "/utils/ui/action_gateway/action_gateway.js?v=coach-intro-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { coachTeamOptions } from "/utils/ui/coach_team_choices/coach_team_choices.js";
 
@@ -11,6 +11,12 @@ const kg = grams => (grams / 1000).toLocaleString("en-MY", { maximumFractionDigi
 
 function coachProfileCard(profile, linked = false) {
   const card = panel(profile.name);
+  if (profile.introduction) {
+    const introduction = el("p", profile.introduction);
+    introduction.style.whiteSpace = "pre-wrap";
+    introduction.style.overflowWrap = "anywhere";
+    card.append(introduction);
+  }
   if (profile.cv) {
     card.append(link("Download coach CV (PDF)", profile.cv, "account-button"));
   } else if (linked) {

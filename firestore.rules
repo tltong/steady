@@ -167,7 +167,8 @@ service cloud.firestore {
         textSize(request.resource.data.name, 80) && request.resource.data.inviteCode.matches('^[A-Z0-9]{6}$') &&
         getAfter(/databases/$(db)/documents/coachInvites/$(request.resource.data.inviteCode)).data.trainerId == uid;
       allow update: if own(uid) && coach() && textSize(request.resource.data.name, 80) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+        (!('introduction' in request.resource.data) || textSize(request.resource.data.introduction, 500)) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'introduction']);
     }
 
     match /coachPreviews/{uid}/coaches/{coachId} {
@@ -341,7 +342,22 @@ service cloud.firestore {
         !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/summaries/$(week)) &&
         !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/jobs/$(week)) &&
         !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/completion/$(week)) &&
-        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/reportPhotos/$(week));
+        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/reportPhotos/$(week)) &&
+        !existsAfter(/databases/$(db)/documents/calorieReviews/$(uid)/coachComments/$(week));
+    }
+    match /calorieReviews/{uid}/coachComments/{week} {
+      function canComment() {
+        let data = request.resource.data;
+        let saved = /databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week);
+        return assignedCoach(uid) && coach() && date(week) &&
+          exists(saved) && get(saved).data.estimate is map &&
+          data.keys().hasOnly(['coachId', 'text']) && data.coachId == request.auth.uid &&
+          textSize(data.text, 1000) && data.text.size() > 0;
+      }
+      allow get: if own(uid) || assignedCoach(uid);
+      allow create: if canComment();
+      allow update: if canComment() && resource.data.coachId == request.auth.uid;
+      allow delete: if removingOwnCalorieReview(uid, week);
     }
     match /calorieReviews/{uid}/reportPhotos/{week} {
       allow get: if own(uid);

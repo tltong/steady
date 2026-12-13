@@ -21,7 +21,7 @@ export async function readCoachInvite(uid, code) {
   return readDocument(invites(code));
 }
 export const readStudents = uid => listDocuments("coachLinks", { filters: [["trainerId", "==", uid]] });
-export const saveCoachName = (uid, name) => writeDocument(profiles(uid), { name }, true);
+export const writeCoachIdentity = (uid, identity) => writeDocument(profiles(uid), identity, true);
 
 export function reserveInvite(uid, code, name) {
   return transact(async tx => {
