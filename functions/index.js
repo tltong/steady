@@ -12,3 +12,7 @@ exports.finishMealReview = finishMealReview;
 const { removeSteadyAccount } = require("./features/admin/admin_module.js");
 
 exports.removeSteadyAccount = removeSteadyAccount;
+
+const { sendSteadyCoachMessage } = require("./features/coach_messages/coach_messages_module.js");
+
+exports.sendSteadyCoachMessage = sendSteadyCoachMessage;
