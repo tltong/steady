@@ -1,11 +1,11 @@
 import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { readCoachLink } from "/features/coach_links/coach_links_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=pane-check-ins-1";
+import { requestSteady } from "/utils/steady_request.js?v=monday-start-1";
 import { studentPane } from "../../components/member_tools.js?v=pane-loading-1";
 import { progressPane, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=custom-workouts-1";
 import { calorieReviewWizard } from "/features/calorie_review/calorie_review_module.js?v=background-saves-2";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
-import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=pane-check-ins-1";
+import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=monday-start-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
 import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=background-saves-1";
 
@@ -1016,8 +1016,8 @@ startForm.addEventListener("submit", event => {
   event.preventDefault();
   runPlanTask(async () => {
     displayPlan(await planRequest({ action: "start", date: selectedMonday }));
-    scheduled.tabIndex = -1;
-    scheduled.focus();
+    if (scheduled.hidden) heading.focus();
+    else scheduled.focus();
   });
 });
 

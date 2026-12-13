@@ -3,7 +3,7 @@ import { currentUser } from "../../utils/firebase/auth.js";
 import { coachProfileFor, readCoachLink, readCoachLinkHistory } from "../coach_links/coach_links_module.js";
 import { readCalorieReviews } from "../calorie_review/calorie_review_module.js";
 import { programmeCommitments } from "./application/commitments.js";
-import { datesOfWeek, isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
+import { datesOfWeek, isPlanMonday, planCalendar } from "./domain/diet-calendar.js?v=monday-start-1";
 import { checkedDietRules } from "./domain/diet-progression.js";
 import { emptyExerciseWeek } from "./domain/exercise-goals.js";
 import { videosFor } from "./domain/exercise-videos.js";
@@ -16,7 +16,7 @@ import {
   saveAssignment, saveLevelOverride, saveLevelSettings, saveWeight, updatePlan, updateTracking, updateTrackingRecords,
 } from "./infrastructure/programme_repository.js?v=pane-check-ins-1";
 
-export { datesOfWeek, isPlanMonday, planCalendar } from "./domain/diet-calendar.js";
+export { datesOfWeek, isPlanMonday, planCalendar };
 export { emptyExerciseWeek, exerciseTargetDays } from "./domain/exercise-goals.js";
 export { noonaCoaches } from "./domain/noona_coaches.js";
 
@@ -89,11 +89,11 @@ export async function calorieReviewDiet(uid, now, { draftOnly = false } = {}) {
 
 async function showPlan(uid, state, track) {
   const { plan, calendar, gates, link } = state;
-  const { today, firstMonday, refreshIn } = calendar;
+  const { today, firstStartMonday, refreshIn } = calendar;
   const linked = Boolean(link);
   if (gates[track]) return { ...gates[track], refreshIn, linked };
   const commitment = plan[track];
-  if (!commitment) return { state: "choose", firstMonday, refreshIn };
+  if (!commitment) return { state: "choose", firstMonday: firstStartMonday, refreshIn };
   const { start, revision } = commitment;
   if (start > today) {
     return { state: "scheduled", start, revision, refreshIn, linked };
@@ -250,7 +250,9 @@ export async function programme(track, change) {
   const state = await context(uid);
   if (!change) return showPlan(uid, state, track);
   if (change.action === "start") {
-    if (!isPlanMonday(change.date, state.calendar.firstMonday)) throw new Error("Choose an upcoming Monday.");
+    if (!isPlanMonday(change.date, state.calendar.firstStartMonday)) {
+      throw new Error("Choose today if it’s Monday, or a future Monday.");
+    }
     if (state.link) throw conflict("Your coach sets your plan start dates.");
     const plan = newPlan(change.date);
     await updatePlan(uid, existing => existing?.diet || existing?.exercise ? undefined : { diet: plan, exercise: plan });
