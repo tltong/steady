@@ -26,4 +26,12 @@ async function removeCoachLinks(uid) {
   await Promise.all(jobs);
 }
 
-module.exports = { removeCoachLinks };
+const readCoachIdentity = uid => readDocument(`coachProfiles/${uid}`);
+const readMessageLink = (tx, uid) => tx.read(`coachLinks/${uid}`);
+async function listMessageStudents(coachId) {
+  return (await listDocuments("coachLinks", "trainerId", coachId))
+    .filter(link => link.endedAt == null)
+    .map(link => link.studentId);
+}
+
+module.exports = { removeCoachLinks, readMessageLink, readCoachIdentity, listMessageStudents };
