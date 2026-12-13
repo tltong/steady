@@ -12,8 +12,8 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css?v=pane-loading-1">
   <link rel="stylesheet" href="/utils/ui/coach_team_choices/coach_team_choices.css">
-  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=coach-reviews-1">
-  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=coach-reviews-1"></script>
+  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=direct-messages-1">
+  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=direct-messages-1"></script>
 </head>
 <body data-coach-team="oppa">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -43,7 +43,7 @@
       <a href="/dashboard?plan=progress" data-dashboard-pane="progress">Progress</a>
       <a href="/dashboard?plan=gourmet" data-dashboard-pane="gourmet">Gourmet</a>
       <a href="/dashboard?plan=coaches" data-dashboard-pane="coaches">Coaches</a>
-      <a href="/dashboard?plan=messages" data-dashboard-pane="messages" hidden>Coach Messages</a>
+      <a href="/dashboard?plan=messages" data-dashboard-pane="messages">Coach Messages <span data-trainer-unread hidden aria-label="Unread trainer messages">●</span></a>
       <a href="/dashboard?plan=weight" data-dashboard-pane="weight">Weight</a>
     </nav>
     <h1 id="dashboard-heading" tabindex="-1">Diet plan</h1>
@@ -317,7 +317,10 @@
       <button class="account-button" type="button" hidden>Try again</button>
       <div class="dashboard-pane-content"></div>
     </div>
-    <div id="dashboard-messages" class="dashboard-pane" hidden>
+    <div id="dashboard-messages" class="trainer-page dashboard-pane" hidden>
+      <div id="trainer-message-inbox"></div>
+      <section id="steady-team-message-history" hidden>
+      <h2>Steady coach team messages</h2>
       <p id="dashboard-messages-status" role="status" hidden>
         <span id="dashboard-messages-loading-label">Loading your coach messages…</span>
         <progress class="dashboard-load-bar" aria-labelledby="dashboard-messages-loading-label"></progress>
@@ -326,6 +329,7 @@
       <p id="coach-message-change" class="visually-hidden" role="status"></p>
       <div class="coach-message-history"></div>
       <button class="account-button" type="button" hidden>Older messages</button>
+      </section>
     </div>
     <div id="dashboard-progress" hidden>
       <p role="status">

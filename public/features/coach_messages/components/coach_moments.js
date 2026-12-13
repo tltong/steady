@@ -349,6 +349,6 @@ export function coachHistoryPane(section) {
     }
   }
 
-  document.addEventListener("coach-message-received", () => { if (!section.hidden) load(); });
+  document.addEventListener("coach-message-received", () => { if (!section.closest("[hidden]")) load(); });
   return () => load();
 }
