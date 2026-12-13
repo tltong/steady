@@ -324,7 +324,7 @@ export function progressPane(pane, openCalorieReport, { reuseMs, canReuse }) {
   const status = pane.querySelector('[role="status"]');
   const error = pane.querySelector('[role="alert"]');
   const timeline = pane.querySelector("#progress-timeline");
-  const renderWeeks = weeklyProgress(timeline, undefined, { openCalorieReport });
+  const renderWeeks = weeklyProgress(timeline, undefined, { openCalorieReport, workoutCategoryInName: true });
   const celebration = pane.querySelector("#maintenance-celebration");
   const message = celebration.querySelector("#maintenance-message");
   let portrait = celebration.querySelector("img");
