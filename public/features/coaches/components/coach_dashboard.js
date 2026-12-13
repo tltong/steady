@@ -5,6 +5,8 @@ import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoac
 import { COACH_INTRODUCTION_LIMIT, coachDashboard } from "/features/coaches/coaches_module.js?v=coach-intro-1";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=coach-reviews-1";
 
+import { loadDirectMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=direct-messages-1";
+
 const outlet = document.querySelector("#trainer-content");
 const nav = document.querySelector("#trainer-nav");
 const heading = document.querySelector("#trainer-heading");
@@ -926,13 +928,18 @@ async function renderDashboard(screen) {
   }
   const tab = ({ template: "diet-plans", "exercise-templates": "exercise-plans" })[route] ?? route;
   navigation([
-    ["Students", "/coach", !["diet-plans", "exercise-plans", "profile"].includes(tab)],
+    ["Students", "/coach", !["diet-plans", "exercise-plans", "profile", "messages"].includes(tab)],
     ["Diet plans", planListUrl("diet"), tab === "diet-plans"],
     ["Exercise plans", planListUrl("exercise"), tab === "exercise-plans"],
     ["Profile", "/coach?tab=profile", tab === "profile"],
+    ["Messages", "/coach?tab=messages", tab === "messages"],
   ]);
   if (tab === "diet-plans" || tab === "exercise-plans") {
     return coachPlansPage(screen, tab === "diet-plans" ? "diet" : "exercise");
+  }
+  if (tab === "messages") {
+    const { coachMessageComposer } = await loadDirectMessagesUI();
+    return coachMessageComposer(content);
   }
   if (tab === "profile") {
     const bar = profileLoadingBar();

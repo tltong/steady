@@ -31,6 +31,15 @@ service firebase.storage {
       allow delete: if (own(uid) && coach()) || (uid == 'oppa' && admin() && slot.matches('^workout-.*$'));
     }
 
+    match /coachMessageDrafts/{uid}/{message}/{slot} {
+      function notQueued() {
+        return !firestore.exists(/databases/(default)/documents/coachOutboxes/$(uid)/directMessages/$(message));
+      }
+      allow create, update: if own(uid) && coach() && notQueued() &&
+        message.matches('^[a-f0-9-]{36}$') && slot.matches('^[0-2]$') && image(3145728);
+      allow delete: if own(uid) && coach() && notQueued();
+    }
+
     match /mealDrafts/{uid}/{week}/{file} {
       allow read, delete: if own(uid);
       allow create: if own(uid) && week.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
