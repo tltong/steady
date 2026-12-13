@@ -167,8 +167,7 @@ jobs:
             # This idempotent worker retries transient failures. Explicitly confirm only its failure policy.
             firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only functions:sendSteadyCoachMessage --force
           fi
-          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive \\
-            --only firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
+          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
 
       - name: Publish Hosting
         if: inputs.deploy
