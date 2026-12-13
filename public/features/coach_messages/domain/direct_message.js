@@ -1,7 +1,7 @@
 export const titleLimit = 120;
 export const bodyLimit = 3000;
 export const photoLimit = 3;
-export const photoBytes = 3 * 1024 * 1024;
+export const photoBytes = 1_000_000;
 export const allowedPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 export const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export const uidPattern = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -14,7 +14,7 @@ export function directMessageDraft({ title, body, audience, selected, photos }) 
   }
   if (!Array.isArray(photos) || photos.length > photoLimit ||
       photos.some(file => !allowedPhotoTypes.has(file?.type) || file.size < 16 || file.size > photoBytes)) {
-    throw new Error("Choose up to three JPG, PNG or WebP photos, each no larger than 3 MB.");
+    throw new Error("Choose up to three JPG, PNG or WebP photos, each no larger than 1 MB.");
   }
   if (!Array.isArray(selected) || selected.length > 500 ||
       selected.some(uid => typeof uid !== "string" || !uidPattern.test(uid)) ||

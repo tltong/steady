@@ -93,5 +93,5 @@ export function loadCoachMessagesUI() {
 }
 
 export function loadDirectMessagesUI() {
-  return import("./components/direct_messages.js?v=direct-messages-1");
+  return import("./components/direct_messages.js?v=direct-messages-2");
 }

@@ -1,9 +1,9 @@
 import { el, panel, label, field, saveButton } from "/utils/ui/controls/controls.js";
-import { bodyLimit, directMessageDraft, photoLimit, titleLimit } from "../domain/direct_message.js";
+import { bodyLimit, photoLimit, titleLimit } from "../domain/direct_message.js?v=direct-messages-2";
 import {
   acknowledgeDelivery, listedRecipients, readCoachDelivery, readDeliveryPhoto, readReceivedMessages,
-  readSentMessages, submitCoachMessage,
-} from "../application/direct_messages.js?v=direct-messages-1";
+  prepareCoachMessage, readSentMessages, submitCoachMessage,
+} from "../application/direct_messages.js?v=direct-messages-2";
 
 const dateFormat = new Intl.DateTimeFormat("en-MY", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kuala_Lumpur" });
 const privateText = value => {
@@ -87,7 +87,7 @@ export async function coachMessageComposer(content) {
   const confirmText = el("p");
   const dialog = el("dialog", undefined, "account-dialog");
   dialog.setAttribute("aria-label", "Confirm sending coach message");
-  let proposal, pending = false, retryId;
+  let proposal, pending = false, preparing = false, retryId;
   const cancel = button("Cancel", () => dialog.close());
   const confirm = button("Send message", async () => {
     if (pending || !proposal) return;
@@ -142,22 +142,34 @@ export async function coachMessageComposer(content) {
   recipients.addEventListener("change", sync);
   form.addEventListener("input", () => { if (!pending) retryId = undefined; });
   form.addEventListener("change", () => { if (!pending) retryId = undefined; });
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
     const selected = entries.filter(([, input]) => input.checked).map(([id]) => id);
-    if (!selected.length) return;
-    proposal = { id: retryId ?? crypto.randomUUID(), title: title.value, body: body.value,
+    if (!selected.length || preparing || pending) return;
+    const input = { id: retryId ?? crypto.randomUUID(), title: title.value, body: body.value,
       photos: [...files.files], audience: all.checked ? "all" : "selected", selected: all.checked ? [] : selected };
-    try { directMessageDraft(proposal); }
-    catch (error) { status.textContent = error.message; return; }
-    status.textContent = "";
-    confirmText.textContent = `Send to ${all.checked ? "all " : ""}${selected.length} linked student${selected.length === 1 ? "" : "s"}?`;
-    dialog.showModal();
+    preparing = true;
+    const enabled = [...form.elements].filter(control => !control.disabled);
+    enabled.forEach(control => control.disabled = true);
+    status.textContent = input.photos.length ? "Preparing photos…" : "";
+    try {
+      proposal = { ...await prepareCoachMessage(input), id: input.id };
+      if (!content.isConnected) return;
+      status.textContent = "";
+      confirmText.textContent = `Send to ${input.audience === "all" ? "all " : ""}${selected.length} linked student${selected.length === 1 ? "" : "s"}?`;
+      dialog.showModal();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      enabled.forEach(control => control.disabled = false);
+      preparing = false;
+      sync();
+    }
   });
   all.disabled = !entries.length;
   sync();
   form.append(recipients, count, label("Title", title), label("Message", body),
-    label("Photos (optional, up to 3)", files), el("p", "JPG, PNG or WebP, up to 3 MB each.", "trainer-hint"), send, status);
+    label("Photos (optional, up to 3)", files), el("p", "JPG, PNG or WebP. Larger photos are resized to 1 MB or less before upload.", "trainer-hint"), send, status);
   if (!entries.length) compose.append(el("p", "Link at least one student before sending a message."));
   compose.append(form, dialog);
   const sent = pageList(readSentMessages, item => {
@@ -200,8 +212,14 @@ export function studentInbox(target) {
         trigger.textContent = message.title;
       }).catch(() => undefined);
       for (let slot = 0; slot < message.photoCount; slot++) {
-        const photo = button(`Show photo ${slot + 1}`, async () => {
-          photo.disabled = true;
+        const placeholder = el("div");
+        const loading = liveStatus();
+        placeholder.append(loading);
+        details.append(placeholder);
+        async function loadPhoto() {
+          if (!dialog.open || opened !== version) return;
+          loading.textContent = `Loading photo ${slot + 1}…`;
+          placeholder.replaceChildren(loading);
           try {
             const blob = await readDeliveryPhoto(message, String(slot));
             if (!dialog.open || opened !== version) return;
@@ -211,13 +229,14 @@ export function studentInbox(target) {
             image.src = url;
             image.alt = `Photo ${slot + 1} attached by your trainer`;
             image.style.maxWidth = "100%";
-            photo.replaceWith(image);
+            placeholder.replaceWith(image);
           } catch {
-            photo.textContent = `Retry photo ${slot + 1}`;
-            photo.disabled = false;
+            if (!dialog.open || opened !== version) return;
+            loading.textContent = `Couldn’t load photo ${slot + 1}.`;
+            placeholder.append(button(`Retry photo ${slot + 1}`, loadPhoto));
           }
-        });
-        details.append(photo);
+        }
+        void loadPhoto();
       }
     } catch {
       if (opened === version) details.replaceChildren(el("p", "Couldn’t open the message. Try again."));
@@ -235,4 +254,4 @@ export function studentInbox(target) {
   return () => page.load();
 }
 
-export { subscribeUnread } from "../application/direct_messages.js?v=direct-messages-1";
+export { subscribeUnread } from "../application/direct_messages.js?v=direct-messages-2";

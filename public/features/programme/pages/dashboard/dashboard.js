@@ -7,7 +7,7 @@ import { calorieReviewWizard } from "/features/calorie_review/calorie_review_mod
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=monday-start-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
-import { loadCoachMessagesUI, loadDirectMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=direct-messages-1";
+import { loadCoachMessagesUI, loadDirectMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=direct-messages-2";
 
 const { coachHistoryPane, requestCoachMoment, startCoachMoments } = await loadCoachMessagesUI();
 const isAdmin = document.body.dataset.admin === "true";
