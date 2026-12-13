@@ -163,11 +163,12 @@ jobs:
         if: inputs.deploy
         working-directory: release
         run: |
-          targets=firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
           if grep -Fq 'exports.sendSteadyCoachMessage = sendSteadyCoachMessage;' functions/index.js; then
-            targets="$targets,functions:sendSteadyCoachMessage"
+            # This idempotent worker retries transient failures. Explicitly confirm only its failure policy.
+            firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only functions:sendSteadyCoachMessage --force
           fi
-          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only "$targets"
+          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive \\
+            --only firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
 
       - name: Publish Hosting
         if: inputs.deploy
