@@ -163,8 +163,11 @@ jobs:
         if: inputs.deploy
         working-directory: release
         run: |
-          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive \
-            --only firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
+          targets=firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
+          if grep -Fq 'exports.sendSteadyCoachMessage = sendSteadyCoachMessage;' functions/index.js; then
+            targets="$targets,functions:sendSteadyCoachMessage"
+          fi
+          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only "$targets"
 
       - name: Publish Hosting
         if: inputs.deploy
