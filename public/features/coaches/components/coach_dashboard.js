@@ -5,7 +5,7 @@ import { changeCoachMedia, changeCoachReference, loadCoachProfileMedia, openCoac
 import { COACH_INTRODUCTION_LIMIT, coachDashboard } from "/features/coaches/coaches_module.js?v=coach-intro-1";
 import { weeklyProgress, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=coach-reviews-1";
 
-import { loadDirectMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=direct-messages-1";
+import { loadDirectMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=direct-messages-2";
 
 const outlet = document.querySelector("#trainer-content");
 const nav = document.querySelector("#trainer-nav");

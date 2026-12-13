@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
-import { directMessageDraft } from "../public/features/coach_messages/domain/direct_message.js";
+import { directMessageDraft, photoBytes } from "../public/features/coach_messages/domain/direct_message.js";
 const require = createRequire(import.meta.url);
 const { validDirectMessage, recipientsFor } = require("../functions/features/coach_messages/domain/direct_message.js");
 
@@ -23,4 +23,12 @@ test("coach messages validate plain text, photo count and selected student IDs",
   assert.equal(validDirectMessage(e, id), true);
   assert.equal(validDirectMessage({ ...e, photoCount: 4 }, id), false);
   assert.equal(validDirectMessage({ ...e, audience: "all" }, id), false);
+});
+
+test("the uploaded coach-message photo limit is exactly 1 MB", () => {
+  const draft = { title: "Photo", body: "Training tips", audience: "all", selected: [] };
+  const photo = size => new File([new Uint8Array(size)], "training.jpg", { type: "image/jpeg" });
+  assert.equal(photoBytes, 1_000_000);
+  assert.doesNotThrow(() => directMessageDraft({ ...draft, photos: [photo(photoBytes)] }));
+  assert.throws(() => directMessageDraft({ ...draft, photos: [photo(photoBytes + 1)] }), /1 MB/);
 });

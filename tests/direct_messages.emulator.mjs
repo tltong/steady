@@ -89,6 +89,10 @@ test("selected and all messages send privately, preserve unread state, and enfor
   const attachment = `coachMessageAssets/${coach.localId}/messages/${selected}/photos/0`;
   const png = await sharp({ create: { width: 24, height: 24, channels: 3, background: "salmon" } }).png().toBuffer();
   await photo(src, unlinked, { bytes: png, expected: 403 });
+  const boundary = `coachMessageDrafts/${coach.localId}/${crypto.randomUUID()}/0`;
+  const withPadding = size => Buffer.concat([png, Buffer.alloc(size - png.length)]);
+  await photo(boundary, coach, { bytes: withPadding(1_000_000) });
+  await photo(boundary, coach, { bytes: withPadding(1_000_001), expected: 403 });
   await Promise.all([0, 1, 2].map(slot => photo(src.replace(/0$/, String(slot)), coach, { bytes: png })));
   await photo(src.replace(/0$/, "3"), coach, { bytes: png, expected: 403 });
   await doc(request(a, selected), a, "PATCH", payload(), 403);

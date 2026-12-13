@@ -6,7 +6,7 @@ const draftPhoto = (uid, id, slot) => `coachMessageDrafts/${uid}/${id}/${slot}`;
 const sentPhoto = (uid, id, slot) => `coachMessageAssets/${uid}/messages/${id}/photos/${slot}`;
 
 const readOutbox = (uid, id) => readDocument(outbox(uid, id));
-const readDraftPhoto = (uid, id, slot) => readFile(draftPhoto(uid, id, slot), 3 * 1024 * 1024);
+const readDraftPhoto = (uid, id, slot) => readFile(draftPhoto(uid, id, slot), 1_000_000);
 const removeDraftPhoto = (uid, id, slot) => deleteFile(draftPhoto(uid, id, slot));
 const removeSentPhoto = (uid, id, slot) => transact(async tx => tx.delete(sentPhoto(uid, id, slot)));
 const saveSentPhoto = (uid, id, slot, bytes) => transact(async tx =>

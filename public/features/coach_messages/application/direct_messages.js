@@ -1,10 +1,11 @@
 import { requireAccount } from "../../account/account_module.js";
 import { linkedMembers } from "../../coach_links/coach_links_module.js";
-import { idPattern, uidPattern, directMessageDraft } from "../domain/direct_message.js";
+import { allowedPhotoTypes, idPattern, uidPattern, directMessageDraft, photoBytes, photoLimit } from "../domain/direct_message.js?v=direct-messages-2";
+import { resizeImageToBytes } from "/utils/images/resize_image.js";
 import {
   markRead, photoBlob, queuedMessage, queueMessage, readDelivery, receivedMessages, removeDraftPhoto,
   sentMessages, uploadDraftPhoto, waitForDelivery, watchUnread,
-} from "../infrastructure/direct_messages_repository.js?v=direct-messages-1";
+} from "../infrastructure/direct_messages_repository.js?v=direct-messages-2";
 
 async function accountFor(trainer) {
   const account = await requireAccount();
@@ -14,6 +15,20 @@ async function accountFor(trainer) {
 
 export async function listedRecipients() {
   return linkedMembers((await accountFor(true)).id);
+}
+
+export async function prepareCoachMessage(input) {
+  const draft = directMessageDraft({ ...input, photos: [] });
+  if (!Array.isArray(input.photos) || input.photos.length > photoLimit ||
+      input.photos.some(file => !allowedPhotoTypes.has(file?.type) || file.size < 16)) {
+    throw new Error("Choose up to three JPG, PNG or WebP photos.");
+  }
+  // Resize one at a time to limit memory use on phones.
+  for (const [index, file] of input.photos.entries()) {
+    try { draft.photos.push(await resizeImageToBytes(file, photoBytes)); }
+    catch { throw new Error(`Photo ${index + 1} couldn’t be resized. Choose a smaller photo and try again.`); }
+  }
+  return directMessageDraft(draft);
 }
 
 export async function submitCoachMessage(id, input) {

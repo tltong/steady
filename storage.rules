@@ -36,7 +36,7 @@ service firebase.storage {
         return !firestore.exists(/databases/(default)/documents/coachOutboxes/$(uid)/directMessages/$(message));
       }
       allow create, update: if own(uid) && coach() && notQueued() &&
-        message.matches('^[a-f0-9-]{36}$') && slot.matches('^[0-2]$') && image(3145728);
+        message.matches('^[a-f0-9-]{36}$') && slot.matches('^[0-2]$') && image(1000000);
       allow delete: if own(uid) && coach() && notQueued();
     }
 
