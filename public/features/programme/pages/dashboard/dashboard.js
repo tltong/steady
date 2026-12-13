@@ -7,7 +7,7 @@ import { calorieReviewWizard } from "/features/calorie_review/calorie_review_mod
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { loadMemberPlanSnapshot, noonaCoaches } from "/features/programme/programme_module.js?v=monday-start-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
-import { loadCoachMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=background-saves-1";
+import { loadCoachMessagesUI, loadDirectMessagesUI } from "/features/coach_messages/coach_messages_module.js?v=direct-messages-1";
 
 const { coachHistoryPane, requestCoachMoment, startCoachMoments } = await loadCoachMessagesUI();
 const isAdmin = document.body.dataset.admin === "true";
@@ -32,7 +32,19 @@ const { show: showCalorieReview, openReport, hasPendingSaves } = calorieReviewWi
 });
 const progressView = progressPane(otherPanes.progress, openReport, { reuseMs: dashboardReuseMs, canReuse: () => coachLinked === false });
 const openWeight = studentPane(otherPanes.weight, "weight", { onWeightSaved: progressView.invalidate });
-const openMessages = coachHistoryPane(otherPanes.messages);
+const standardMessages = otherPanes.messages.querySelector("#steady-team-message-history");
+const openStandardMessages = coachHistoryPane(standardMessages);
+const directMessagesTarget = otherPanes.messages.querySelector("#trainer-message-inbox");
+let directMessages;
+function openMessages() {
+  void (directMessages ??= loadDirectMessagesUI().then(({ studentInbox }) => studentInbox(directMessagesTarget)))
+    .then(load => load()).catch(() => {
+      directMessages = undefined;
+      directMessagesTarget.textContent = "Couldn’t open trainer messages. Try again.";
+    });
+  standardMessages.hidden = coachLinked !== false;
+  if (coachLinked === false) openStandardMessages();
+}
 const messagesTab = tabs.find(tab => tab.dataset.dashboardPane === "messages");
 let coachLinked;
 let memberId;
@@ -166,13 +178,12 @@ function updateCoachLink(linked, refresh = true) {
   const first = coachLinked === undefined;
   const changed = !first && coachLinked !== linked;
   coachLinked = linked;
-  messagesTab.hidden = linked;
+  standardMessages.hidden = linked;
   if (changed) {
     reusablePlan = undefined;
     progressView.invalidate();
   }
-  if (linked && currentPane === "messages") navigateDashboard(new URL("/dashboard?plan=coaches", location.href), true);
-  else if (first && currentPane === "messages") openMessages();
+  if ((first || changed) && currentPane === "messages") openMessages();
   else if (changed && refresh && isProgrammePane()) refreshPlan();
 }
 
@@ -241,7 +252,7 @@ function openProgramme(signedInAccount) {
 function openDashboard(url, focus = false, signedInAccount) {
   const previousPane = currentPane;
   let requested = url.searchParams.get("plan");
-  if (requested === "trainer" || requested === "messages" && coachLinked) requested = "coaches";
+  if (requested === "trainer") requested = "coaches";
   currentPane = requested === "exercise" || Object.hasOwn(otherPanes, requested) ? requested : "diet";
   if (currentPane !== previousPane) void flushCheckIns(previousPane);
   updateCheckInFeedback();
@@ -276,10 +287,8 @@ function openDashboard(url, focus = false, signedInAccount) {
     if (currentPane === "weight") openWeight(url.searchParams.get("entry") === "start");
     if (currentPane === "progress") progressView.load();
     if (currentPane === "messages") {
-      if (coachLinked === undefined) {
-        otherPanes.messages.querySelector("#dashboard-messages-status").hidden = false;
-        confirmCoachLink();
-      } else openMessages();
+      openMessages();
+      if (coachLinked === undefined) confirmCoachLink();
     }
   }
   if (focus) heading.focus({ preventScroll: true });
@@ -1147,6 +1156,9 @@ window.addEventListener("popstate", () => openDashboard(new URL(location.href), 
 
 export function initializeDashboard(account) {
   memberId = account.id;
+  const badge = messagesTab.querySelector("[data-trainer-unread]");
+  void loadDirectMessagesUI().then(({ subscribeUnread }) => subscribeUnread(unread => { badge.hidden = !unread; },
+    () => { badge.hidden = true; })).catch(() => undefined);
   const ready = openDashboard(new URL(location.href), false, account);
   if (!isProgrammePane()) confirmCoachLink();
   void Promise.resolve(ready).then(startCoachMoments, startCoachMoments);

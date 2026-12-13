@@ -3,7 +3,7 @@ import { openAccountPage } from "/features/account/account_module.js?v=fast-sess
 try {
   const account = await openAccountPage("coach");
   if (account) {
-    const { startCoachDashboard } = await import("../../components/coach_dashboard.js?v=coach-intro-1");
+    const { startCoachDashboard } = await import("../../components/coach_dashboard.js?v=direct-messages-1");
     startCoachDashboard(account);
   }
 } catch {

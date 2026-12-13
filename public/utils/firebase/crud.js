@@ -59,3 +59,20 @@ export async function observeDocument(path, receive, onError) {
   const { db, firestoreSdk: sdk } = await firestoreServices();
   return sdk.onSnapshot(sdk.doc(db, path), snapshot => receive(snapshot.data()), onError);
 }
+
+export async function observeDocuments(path, { filters = [], limit }, receive, onError) {
+  const { db, firestoreSdk: sdk } = await firestoreServices();
+  const clauses = filters.map(filter => sdk.where(...filter));
+  if (limit) clauses.push(sdk.limit(limit));
+  return sdk.onSnapshot(sdk.query(sdk.collection(db, path), ...clauses),
+    snapshot => receive(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))), onError);
+}
+
+export async function readDocumentPage(path, field, size, after) {
+  const { db, firestoreSdk: sdk } = await firestoreServices();
+  const orders = [sdk.orderBy(field, "desc"), sdk.orderBy(sdk.documentId(), "desc")];
+  if (after) orders.push(sdk.startAfter(after.value, after.id));
+  const snapshot = await sdk.getDocs(sdk.query(sdk.collection(db, path), ...orders, sdk.limit(size + 1)));
+  const rows = snapshot.docs.slice(0, size).map(doc => ({ ...doc.data(), id: doc.id }));
+  return { rows, after: snapshot.size > size ? { value: rows.at(-1)[field], id: rows.at(-1).id } : null };
+}

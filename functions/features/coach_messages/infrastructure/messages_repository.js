@@ -1,3 +1,8 @@
-const { removeTree } = require("../../../utils/firebase/crud.js");
+const { removeFiles, removeTree } = require("../../../utils/firebase/crud.js");
 
-module.exports = { removeCoachMessages: uid => removeTree(`coachMessages/${uid}`) };
+const removeCoachMessages = uid => Promise.all([
+  removeTree(`coachMessages/${uid}`), removeTree(`coachInboxes/${uid}`), removeTree(`coachOutboxes/${uid}`),
+  removeFiles(`coachMessageDrafts/${uid}/`), removeTree(`coachMessageAssets/${uid}`),
+]);
+
+module.exports = { removeCoachMessages };

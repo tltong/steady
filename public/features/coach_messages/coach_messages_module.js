@@ -89,5 +89,9 @@ export async function coachMessages(method, params, input = {}) {
 }
 
 export function loadCoachMessagesUI() {
-  return import("./components/coach_moments.js?v=background-saves-1");
+  return import("./components/coach_moments.js?v=direct-messages-1");
+}
+
+export function loadDirectMessagesUI() {
+  return import("./components/direct_messages.js?v=direct-messages-1");
 }
