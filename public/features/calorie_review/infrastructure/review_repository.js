@@ -1,8 +1,9 @@
-import { jobCanRestart, listDocuments, observeDocument, readDocument, transact, waitForDocument } from "../../../utils/firebase/crud.js?v=meal-photos-1";
+import { jobCanRestart, listDocuments, observeDocument, readDocument, transact, waitForDocument, writeDocument } from "../../../utils/firebase/crud.js?v=meal-photos-1";
 import { deleteFile, readFile, uploadFile } from "../../../utils/firebase/storage.js?v=meal-photos-1";
 
 const root = uid => `calorieReviews/${uid}`;
 const reviewPath = (uid, week) => `${root(uid)}/weeks/${week}`;
+const coachCommentPath = (uid, week) => `${root(uid)}/coachComments/${week}`;
 const summaryPath = (uid, week) => `${root(uid)}/summaries/${week}`;
 const reportPhotosPath = (uid, week) => `${root(uid)}/reportPhotos/${week}`;
 const jobPath = (uid, week) => `${root(uid)}/jobs/${week}`;
@@ -10,6 +11,8 @@ const draftPath = (uid, week) => `${root(uid)}/drafts/${week}`;
 const profilePath = (uid, week) => `${root(uid)}/completion/${week}`;
 const photoPath = (uid, week, id) => `mealDrafts/${uid}/${week}/${id}`;
 
+export const readCoachComment = (uid, week) => readDocument(coachCommentPath(uid, week));
+export const writeCoachComment = (uid, week, comment) => writeDocument(coachCommentPath(uid, week), comment);
 export const readSummaries = uid => listDocuments(`${root(uid)}/summaries`);
 export const readReviews = uid => listDocuments(`${root(uid)}/weeks`);
 export const readReview = (uid, week) => readDocument(reviewPath(uid, week));
@@ -30,7 +33,9 @@ export function deleteReview(uid, week, estimateId) {
     if (current.estimate?.coverage) {
       throw Object.assign(new Error("This week’s review is complete. You can run a new review next week."), { status: 409 });
     }
+    const comment = await tx.read(coachCommentPath(uid, week));
     tx.delete(path);
+    if (comment) tx.delete(coachCommentPath(uid, week));
     tx.delete(summaryPath(uid, week));
     tx.delete(jobPath(uid, week));
     tx.delete(profilePath(uid, week));

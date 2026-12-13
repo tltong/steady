@@ -1,4 +1,4 @@
-import { currentCalorieComparison, draftPhoto, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=background-saves-2";
+import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=coach-reviews-1";
 import { planCalendar } from "/features/programme/programme_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 
@@ -796,7 +796,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       intakeSummary(), ...(estimate.coverage ? [] : [comparison ? comparisonSection(comparison) : compare]),
       list, ...(hasMealPhotos ? [photos] : []),
       ...(estimate.coverage && thisWeek ? [element("p", "This week’s review is complete. You can run a new review next week.", { className: "field-hint" })] : []),
-      calorieReviewComments(estimate),
+      calorieReviewComments(estimate), coachCommentSection({ load: () => loadReportCoachComment(week) }),
       actions(button("Done", () => dialog.close()),
         ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
         ...(canDelete ? [button("Delete review", confirmDelete)] : [])));

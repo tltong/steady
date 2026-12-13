@@ -2,13 +2,15 @@ import { changeCoachMedia, coachMedia, copyDefaultWorkoutPhoto, ownsWorkoutPhoto
 import { readAccountProfile, requireAccount } from "../account/account_module.js";
 import {
   coachDetails, disconnectCoach, inviteAction, linkedMemberProfiles, linkedStudentLinks,
-  prepareCoach, readCoachLink, saveCoachName,
-} from "../coach_links/coach_links_module.js?v=coach-tabs-1";
+  COACH_INTRODUCTION_LIMIT, prepareCoach, readCoachLink, saveCoachIdentity,
+} from "../coach_links/coach_links_module.js?v=coach-intro-1";
 import {
   assignMemberPlan, defaultLevels, effectiveCoachPlan, exerciseWorkoutsForEditor,
   memberAssignments, memberProgress, planCalendar, readTrainerLevels, requiredStepDays, validId, versionAt,
 } from "../programme/programme_module.js?v=custom-workouts-1";
 import { listPlans, readSavedPlan, updateSavedPlan } from "./infrastructure/coach_plan_repository.js";
+
+export { COACH_INTRODUCTION_LIMIT };
 
 const tracks = ["diet", "exercise"];
 const isTrack = track => tracks.includes(track);
@@ -116,8 +118,8 @@ export function coachDashboard(account) {
     return roster.map(student => ({ ...student, plans: byStudent.get(student.id) ?? [] }));
   });
   const identity = sharePending(async () => {
-    const { inviteCode, name } = await prepareCoach(account);
-    return { inviteCode, profile: { id: uid, name }, generationAvailable: true };
+    const { inviteCode, name, introduction = "" } = await prepareCoach(account);
+    return { inviteCode, profile: { id: uid, name, introduction }, generationAvailable: true };
   });
   return {
     uid, identity, students, studentPlans,
@@ -264,8 +266,7 @@ export async function trainer(params, change) {
   if (action === "save-profile-name") {
     const name = typeof change.displayName === "string" ? change.displayName.trim() : "";
     if (!name || name.length > 80) throw new Error("Enter a coach display name of up to 80 characters.");
-    await saveCoachName(account.id, name);
-    return { name };
+    return saveCoachIdentity(account.id, name, change.introduction);
   }
   if (action === "disconnect-student") {
     await requireStudent(account.id, change.student);

@@ -4,7 +4,7 @@ try {
   const account = await openAccountPage("welcome");
   if (account) {
     document.body.dataset.coachTeam = account.coachTeam;
-    await import("./welcome.js");
+    await import("./welcome.js?v=coach-intro-1");
   }
 } catch {
   document.querySelector("main").prepend(Object.assign(document.createElement("p"), {

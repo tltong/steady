@@ -1,15 +1,25 @@
 import { readAccountProfile, requireAccount } from "../account/account_module.js";
 import { coachMedia } from "../coach_media/coach_media_module.js";
+import { COACH_INTRODUCTION_LIMIT, validateCoachIntroduction } from "./domain/coach_introduction.js";
+
+export { COACH_INTRODUCTION_LIMIT };
 import {
   connectCoach, disconnectCoach, previewInvite, readCoachInvite, readCoachLink,
-  readCoachLinkHistory, readCoachProfile, readStudents, reserveInvite, saveCoachName,
-} from "./infrastructure/links_repository.js";
+  readCoachLinkHistory, readCoachProfile, readStudents, reserveInvite, writeCoachIdentity,
+} from "./infrastructure/links_repository.js?v=coach-intro-1";
 
-export { disconnectCoach, readCoachLink, readCoachLinkHistory, readCoachProfile, saveCoachName };
+export { disconnectCoach, readCoachLink, readCoachLinkHistory, readCoachProfile };
+
+export async function saveCoachIdentity(uid, name, introduction) {
+  const profile = { name };
+  if (introduction !== undefined) profile.introduction = validateCoachIntroduction(introduction);
+  await writeCoachIdentity(uid, profile);
+  return profile;
+}
 
 export async function coachDetails(trainerId, owner = false, preview = false) {
   const [identity, media] = await Promise.all([readCoachProfile(trainerId), coachMedia(trainerId, owner, preview)]);
-  return identity && { id: trainerId, name: identity.name, ...media };
+  return identity && { id: trainerId, name: identity.name, introduction: identity.introduction ?? "", ...media };
 }
 
 export async function coachProfileFor(uid, trainerId) {

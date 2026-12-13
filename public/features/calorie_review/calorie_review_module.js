@@ -3,14 +3,44 @@ import { requireAccount } from "../account/account_module.js";
 import { readCoachLink } from "../coach_links/coach_links_module.js";
 import {
   changeDraft, deleteReview, estimateDraft, finishEstimate, observeEstimate, pruneOldDrafts, readDraft, readDraftPhoto, readReportPhotos, readReview, readReviewJob,
-  readReviews, readSummaries, saveDraft,
-} from "./infrastructure/review_repository.js?v=meal-review-details-1";
+  readReviews, readSummaries, saveDraft, readCoachComment, writeCoachComment,
+} from "./infrastructure/review_repository.js?v=coach-reviews-1";
+import { coachCommentLimit, normalizeCoachComment, reportWeek } from "./domain/coach_comments.js";
+export { submittedReviewHistory } from "./domain/coach_comments.js";
+export { coachCommentSection } from "./components/coach_comment.js?v=coach-reviews-1";
 
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export const readCalorieReviews = readSummaries;
 export const currentCalorieComparison = comparison => comparison?.version === 2 ? comparison : null;
+
+async function commentScope(week, student) {
+  const account = await requireAccount();
+  if (!reportWeek(week)) throw new Error("Choose a saved calorie review.");
+  if (student === undefined && !account.trainer) return { account, uid: account.id };
+  if (!account.trainer || typeof student !== "string" || !student || student.includes("/") ||
+      (await readCoachLink(student))?.trainerId !== account.id) {
+    throw Object.assign(new Error("You don’t have access to that calorie review."), { status: 403 });
+  }
+  return { account, uid: student };
+}
+
+export async function loadReportCoachComment(week, student) {
+  const { account, uid } = await commentScope(week, student);
+  const comment = await readCoachComment(uid, week);
+  return { text: comment?.text ?? "", editable: account.trainer && (!comment || comment.coachId === account.id) };
+}
+
+export async function saveReportCoachComment(week, student, input) {
+  const { account, uid } = await commentScope(week, student);
+  if (!account.trainer) throw Object.assign(new Error("Only the assigned coach can comment."), { status: 403 });
+  const text = normalizeCoachComment(input);
+  await writeCoachComment(uid, week, { coachId: account.id, text });
+  return text;
+}
+
+export { coachCommentLimit };
 
 export async function observeCalorieReview(week, receive, onError) {
   const account = await requireAccount();
@@ -179,4 +209,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=background-saves-2";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=coach-reviews-1";
