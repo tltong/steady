@@ -25,8 +25,16 @@ test("a completed three-meal estimate accepts formatting differences without los
   ];
   const output = { meals: returned, calorieComment: "Estimated from the portions shown. ".repeat(20), nutritionComment: null,
     nutritionRating: "good", nutritionSuggestion: "Add beans for variety." };
-  t.mock.method(globalThis, "fetch", async (_, options) => {
-    const { text, input } = JSON.parse(options.body);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const { text, input, model, reasoning, store } = JSON.parse(options.body);
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    assert.equal(model, "gpt-6.1-terra");
+    assert.deepEqual(reasoning, { effort: "low" });
+    assert.equal(store, false);
+    assert.equal(text.format.strict, true);
+    const images = input[0].content.filter(item => item.type === "input_image");
+    assert.equal(images.length, 3);
+    assert.ok(images.every(item => item.image_url.startsWith("data:image/jpeg;base64,")));
     assert.match(input[0].content[0].text, /Leave out discussion of photo quality, uncertainty, and portion or serving sizes/);
     assert.match(input[0].content[0].text, /nutrition comment must explain what earned the rating/i);
     assert.match(input[0].content[0].text, /Name specific eating choices in the logged meals/i);
@@ -145,4 +153,13 @@ test("invalid calorie values and duplicate meals still fail validation", async t
     fetch.mock.mockImplementation(async () => providerResponse(JSON.stringify({ meals: estimates })));
     await assert.rejects(estimateCalories("fixture-key", groups), MealEstimateError);
   }
+});
+
+test("an unavailable model returns a retryable error that preserves the saved-photo guidance", async t => {
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: { code: "model_not_found" } }, { status: 404 }));
+  await assert.rejects(estimateCalories("fixture-key", groups), {
+    message: "The calorie estimate service can’t access its model. Your meal photos are saved.",
+  });
 });
