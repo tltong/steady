@@ -100,7 +100,7 @@ async function estimateCalories(apiKey, groups, legacyNote) {
         headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
         signal: AbortSignal.timeout(65000),
         body: JSON.stringify({
-            model: "gpt-5-mini", store: false, reasoning: { effort: "minimal" }, max_output_tokens: 6000,
+            model: "gpt-6.1-terra", store: false, reasoning: { effort: "low" }, max_output_tokens: 6000,
             input: [{ role: "user", content }],
             text: { format: { type: "json_schema", name: "meal_calories", strict: true, schema: {
                         type: "object", additionalProperties: false,
