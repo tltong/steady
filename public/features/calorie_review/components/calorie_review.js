@@ -1,4 +1,4 @@
-import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=coach-reviews-1";
+import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=calorie-coach-link-1";
 import { planCalendar } from "/features/programme/programme_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 
@@ -159,6 +159,18 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
   let fromProgress = false;
   let busy = false;
   let leaveMeal;
+  let coachLinked = false;
+  let coachComment;
+
+  function updateCoachComment() {
+    if (!dialog.open || !coachComment || !content.contains(coachComment.container)) return;
+    const { container, week } = coachComment;
+    container.hidden = !coachLinked;
+    if (!coachLinked) container.replaceChildren();
+    else if (!container.firstChild) {
+      container.append(coachCommentSection({ load: () => loadReportCoachComment(week) }));
+    }
+  }
 
   function showError(text = "") {
     error.textContent = text;
@@ -792,14 +804,16 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       profilePage(profile);
     }, { showProgress: true }));
     const canDelete = isAdmin && thisWeek && !estimate.coverage;
+    coachComment = { container: element("div", undefined, { hidden: true }), week };
     transition("Your food report", photo, element("p", formatDate(day), { className: "field-hint" }),
       intakeSummary(), ...(estimate.coverage ? [] : [comparison ? comparisonSection(comparison) : compare]),
       list, ...(hasMealPhotos ? [photos] : []),
       ...(estimate.coverage && thisWeek ? [element("p", "This week’s review is complete. You can run a new review next week.", { className: "field-hint" })] : []),
-      calorieReviewComments(estimate), coachCommentSection({ load: () => loadReportCoachComment(week) }),
+      calorieReviewComments(estimate), coachComment.container,
       actions(button("Done", () => dialog.close()),
         ...(fromProgress ? [] : [button("View Progress", () => { dialog.close(); openProgress(); })]),
         ...(canDelete ? [button("Delete review", confirmDelete)] : [])));
+    updateCoachComment();
     if (hasMealPhotos) void loadPhotos();
   }
 
@@ -896,5 +910,9 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       if (diet) watchCurrentWeek();
     },
     openReport,
+    setCoachLinked(linked) {
+      coachLinked = linked === true;
+      updateCoachComment();
+    },
   };
 }
