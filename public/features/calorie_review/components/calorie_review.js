@@ -1,4 +1,5 @@
-import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=calorie-coach-link-1";
+import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=meal-photo-diagnostic-1";
+import { mealPhotoErrorCode, mealPhotoTimeout } from "../domain/meal_photo_error.js";
 import { planCalendar } from "/features/programme/programme_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
 
@@ -373,7 +374,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
     let timeout;
     try {
       return await Promise.race([draftPhoto(id, week), new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(new Error("Photo load timed out.")), 12_000);
+        timeout = setTimeout(() => reject(Object.assign(new Error("Photo load timed out."), { code: mealPhotoTimeout })), 12_000);
       })]);
     } finally {
       clearTimeout(timeout);
@@ -710,9 +711,11 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       message.hidden = false;
       retry.hidden = true;
       let candidate;
+      let phase = "download";
       try {
         const file = await loadPhotoFile(id, week);
         if (!viewer.open) return;
+        phase = "decode";
         candidate = URL.createObjectURL(file);
         const image = new Image();
         image.src = candidate;
@@ -721,9 +724,9 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
         fullUrl = candidate;
         picture.src = fullUrl;
         message.hidden = true;
-      } catch {
+      } catch (error) {
         if (!viewer.open) return;
-        message.textContent = "Couldn’t load the full photo.";
+        message.textContent = `Showing the saved preview. Full photo unavailable (${mealPhotoErrorCode(error, phase)}).`;
         retry.hidden = false;
       } finally {
         if (candidate && candidate !== fullUrl) URL.revokeObjectURL(candidate);
