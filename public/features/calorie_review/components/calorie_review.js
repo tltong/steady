@@ -1,4 +1,4 @@
-import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=meal-photo-diagnostic-1";
+import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=meal-photo-progress-1";
 import { mealPhotoErrorCode, mealPhotoTimeout } from "../domain/meal_photo_error.js";
 import { planCalendar } from "/features/programme/programme_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
@@ -704,11 +704,14 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
     message.setAttribute("role", "status");
     const retry = button("Retry full photo", loadFullPhoto);
     retry.hidden = true;
+    const loadBar = element("progress", undefined, { className: "calorie-dialog-progress", hidden: true });
+    loadBar.setAttribute("aria-label", "Loading full photo");
     let fullUrl;
 
     async function loadFullPhoto() {
       message.textContent = "Loading full photo…";
       message.hidden = false;
+      loadBar.hidden = false;
       retry.hidden = true;
       let candidate;
       let phase = "download";
@@ -729,11 +732,12 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
         message.textContent = `Showing the saved preview. Full photo unavailable (${mealPhotoErrorCode(error, phase)}).`;
         retry.hidden = false;
       } finally {
+        loadBar.hidden = true;
         if (candidate && candidate !== fullUrl) URL.revokeObjectURL(candidate);
       }
     }
 
-    viewer.append(dismiss, element("h2", label), picture, message, retry);
+    viewer.append(dismiss, element("h2", label), picture, message, loadBar, retry);
     viewer.addEventListener("close", () => {
       if (fullUrl) URL.revokeObjectURL(fullUrl);
       viewer.remove();
