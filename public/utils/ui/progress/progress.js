@@ -204,8 +204,10 @@ function weightProgress(weeks, startingGrams) {
   return card;
 }
 
-export function calorieHistorySection(reviews, openCalorieReport, coachStudent) {
-  const card = section("Weekly calorie review");
+export function calorieHistorySection(reviews, openCalorieReport, coachStudent, {
+  title = "Weekly calorie review", byWeek = false,
+} = {}) {
+  const card = section(title);
   const reports = submittedReviewHistory(reviews);
   if (!reports.length) {
     card.append(el("p", "No submitted calorie reviews yet."));
@@ -219,8 +221,8 @@ export function calorieHistorySection(reviews, openCalorieReport, coachStudent) 
     const date = dateFormat.format(dateFrom(day));
     if (openCalorieReport) {
       const row = el("div", undefined, "progress-calorie-week progress-calorie-link");
-      const dayLabel = el("time", date);
-      dayLabel.dateTime = day;
+      const dayLabel = el("time", byWeek ? "Week of " + dateFormat.format(dateFrom(week)) : date);
+      dayLabel.dateTime = byWeek ? week : day;
       dayLabel.id = "calorie-report-day-" + week;
       const view = el("button", "View review results", "account-button");
       view.type = "button";
