@@ -1,4 +1,4 @@
-import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview } from "/features/calorie_review/calorie_review_module.js?v=meal-photo-progress-1";
+import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview, readFullReportPhoto } from "/features/calorie_review/calorie_review_module.js?v=report-photo-route-1";
 import { mealPhotoErrorCode, mealPhotoTimeout } from "../domain/meal_photo_error.js";
 import { planCalendar } from "/features/programme/programme_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
@@ -370,11 +370,15 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
     }
   }
 
-  async function loadPhotoFile(id, week) {
+  async function withPhotoLoadTimeout(load) {
     let timeout;
+    const controller = new AbortController();
     try {
-      return await Promise.race([draftPhoto(id, week), new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(Object.assign(new Error("Photo load timed out."), { code: mealPhotoTimeout })), 12_000);
+      return await Promise.race([load(controller.signal), new Promise((_, reject) => {
+        timeout = setTimeout(() => {
+          reject(Object.assign(new Error("Photo load timed out."), { code: mealPhotoTimeout }));
+          controller.abort();
+        }, 12_000);
       })]);
     } finally {
       clearTimeout(timeout);
@@ -409,7 +413,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       let url = photoPreviews.get(id);
       try {
         if (!url) {
-          const blob = await loadPhotoFile(id, week);
+          const blob = await withPhotoLoadTimeout(() => draftPhoto(id, week));
           if (!image.isConnected || !dialog.open) return;
           url = URL.createObjectURL(blob);
           photoPreviews.set(id, url);
@@ -694,7 +698,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
     return section;
   }
 
-  function showMealPhoto(label, preview, id, week) {
+  function showMealPhoto(label, preview, loadPhoto) {
     const viewer = element("dialog", undefined, { className: "account-dialog calorie-photo-viewer" });
     viewer.setAttribute("aria-label", label);
     const dismiss = button("×", () => viewer.close(), "account-close");
@@ -716,7 +720,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
       let candidate;
       let phase = "download";
       try {
-        const file = await loadPhotoFile(id, week);
+        const file = await withPhotoLoadTimeout(loadPhoto);
         if (!viewer.open) return;
         phase = "decode";
         candidate = URL.createObjectURL(file);
@@ -744,7 +748,7 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
     }, { once: true });
     document.body.append(viewer);
     viewer.showModal();
-    if (id) void loadFullPhoto();
+    if (loadPhoto) void loadFullPhoto();
   }
 
   function resultPage() {
@@ -791,7 +795,9 @@ export function calorieReviewWizard({ isAdmin, openProgress, openDiet, onReviewC
             const item = element("li");
             const label = `${mealLabels[meal]} photo ${index + 1}`;
             const preview = "data:image/webp;base64," + image;
-            const open = button(undefined, () => showMealPhoto(label, preview, originalIds?.[meal]?.[index], week), "calorie-photo-open");
+            const loadPhoto = originalIds?.[meal]?.[index]
+              ? signal => readFullReportPhoto({ week, estimateId, meal, index }, signal) : undefined;
+            const open = button(undefined, () => showMealPhoto(label, preview, loadPhoto), "calorie-photo-open");
             open.setAttribute("aria-label", "View " + label);
             open.setAttribute("aria-haspopup", "dialog");
             open.append(element("img", undefined, { src: preview, alt: label, decoding: "async", loading: "lazy" }));

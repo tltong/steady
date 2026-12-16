@@ -11,6 +11,7 @@ const finishQueue = (uid, week) => `${root(uid)}/completion/${week}`;
 const draftPath = (uid, week) => `${root(uid)}/drafts/${week}`;
 const photoPath = (uid, week, id) => `mealDrafts/${uid}/${week}/${id}`;
 
+const readReportPhotos = (uid, week) => readDocument(reportPhotos(uid, week));
 const readDraft = (uid, week) => readDocument(draftPath(uid, week));
 const readEstimate = (uid, week) => readDocument(review(uid, week));
 const readPhoto = (uid, week, id) => readFile(photoPath(uid, week, id), 600_000);
@@ -64,4 +65,4 @@ async function removeCalorieReviews(uid) {
   await Promise.all([removeTree(root(uid)), removeFiles(`mealDrafts/${uid}/`)]);
 }
 
-module.exports = { removeCalorieReviews, estimateQueue, finishQueue, readDraft, readPhoto, readEstimate, allowEstimate, saveEstimate, finishReview, deletePhotos };
+module.exports = { removeCalorieReviews, estimateQueue, finishQueue, readDraft, readPhoto, readReportPhotos, readEstimate, allowEstimate, saveEstimate, finishReview, deletePhotos };

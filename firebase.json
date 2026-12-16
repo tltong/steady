@@ -25,6 +25,13 @@
         }
       },
       {
+        "source": "/api/calorie-reviews/photo",
+        "function": {
+          "functionId": "readSteadyMealPhoto",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "/status",
         "destination": "/features/connection_checks/pages/home/index.html"
       },

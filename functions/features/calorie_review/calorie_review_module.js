@@ -1,3 +1,5 @@
+const { onCall } = require("firebase-functions/v2/https");
+const { reportPhotoReader } = require("./application/report_photo.js");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { readAccount } = require("../account/account_module.js");
 const { readProgramme } = require("../programme/programme_module.js");
@@ -8,7 +10,7 @@ const { calorieProfile, compareCalories, comparisonVersion } = require("./domain
 const { firstBytesMatch, meals, validDraft } = require("./domain/photos.js");
 const { prepareMealPhotoPreviews } = require("./infrastructure/meal_photo_previews.js");
 const {
-  estimateQueue, finishQueue, readDraft, readPhoto, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews, deletePhotos,
+  estimateQueue, finishQueue, readDraft, readPhoto, readReportPhotos, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews, deletePhotos,
 } = require("./infrastructure/review_repository.js");
 
 const formatDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -110,4 +112,12 @@ const finishMealReview = onDocumentWritten({
   }, error => error instanceof MealEstimateError ? error.message : "Couldn’t save your calorie review. Please try again.");
 });
 
-module.exports = { estimateMealPhotos, finishMealReview, removeCalorieReviews };
+const readOwnedReportPhoto = reportPhotoReader({ readReportPhotos, readPhoto });
+const readSteadyMealPhoto = onCall({
+  region: "us-central1", cors: false, maxInstances: 4, timeoutSeconds: 10,
+}, request => {
+  request.rawRequest.res?.set("Cache-Control", "private, no-store");
+  return readOwnedReportPhoto(request);
+});
+
+module.exports = { estimateMealPhotos, finishMealReview, removeCalorieReviews, readSteadyMealPhoto };

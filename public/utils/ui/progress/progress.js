@@ -212,7 +212,7 @@ export function calorieHistorySection(reviews, openCalorieReport, coachStudent) 
     return card;
   }
   const list = el("div");
-  const more = el("button", "Show more reviews", "account-button");
+  const more = el("button", openCalorieReport ? "Show all reviews" : "Show more reviews", "account-button");
   more.type = "button";
   let shown = 0;
   function appendReport({ week, day, estimate, comparison: savedComparison }) {
@@ -253,14 +253,14 @@ export function calorieHistorySection(reviews, openCalorieReport, coachStudent) 
     list.append(result);
     return result;
   }
-  function appendPage() {
-    const added = reports.slice(shown, shown + weeksPerPage).map(appendReport);
+  function appendPage(all = false) {
+    const added = reports.slice(shown, all ? reports.length : shown + weeksPerPage).map(appendReport);
     const moveFocus = shown > 0;
     shown += added.length;
     more.hidden = shown >= reports.length;
     if (moveFocus) added[0]?.querySelector("button, summary")?.focus();
   }
-  more.addEventListener("click", appendPage);
+  more.addEventListener("click", () => appendPage(Boolean(openCalorieReport)));
   card.append(list, more);
   appendPage();
   return card;

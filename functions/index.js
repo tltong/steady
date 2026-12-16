@@ -3,11 +3,12 @@ const { healthCheck } = require("./features/connection_checks/connection_checks_
 exports.healthCheck = healthCheck;
 
 const { generateCoachPose } = require("./features/coach_media/coach_media_module.js");
-const { estimateMealPhotos, finishMealReview } = require("./features/calorie_review/calorie_review_module.js");
+const { estimateMealPhotos, finishMealReview, readSteadyMealPhoto } = require("./features/calorie_review/calorie_review_module.js");
 
 exports.generateCoachPose = generateCoachPose;
 exports.estimateMealPhotos = estimateMealPhotos;
 exports.finishMealReview = finishMealReview;
+exports.readSteadyMealPhoto = readSteadyMealPhoto;
 
 const { removeSteadyAccount } = require("./features/admin/admin_module.js");
 

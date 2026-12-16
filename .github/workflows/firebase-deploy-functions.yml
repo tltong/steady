@@ -120,7 +120,7 @@ jobs:
         run: |
           npm ci --prefix functions
           npm run check --prefix functions
-          node --test tests/programme.test.mjs
+          node --test tests/programme.test.mjs tests/meal_photo_error.test.mjs tests/report_photo.test.mjs
           npm install --global firebase-tools@14.27.0
 
       - name: Authenticate to Google Cloud
@@ -167,7 +167,7 @@ jobs:
             # This idempotent worker retries transient failures. Explicitly confirm only its failure policy.
             firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only functions:sendSteadyCoachMessage --force
           fi
-          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount
+          firebase deploy --project "$GCLOUD_PROJECT" --non-interactive --only firestore:rules,storage,functions:generateCoachPose,functions:estimateMealPhotos,functions:finishMealReview,functions:removeSteadyAccount,functions:readSteadyMealPhoto
 
       - name: Publish Hosting
         if: inputs.deploy

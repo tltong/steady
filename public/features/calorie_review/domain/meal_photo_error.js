@@ -4,6 +4,7 @@ export const mealPhotoTimeout = "steady/meal-photo-timeout";
 export function mealPhotoErrorCode(error, phase) {
   if (phase === "decode") return "photo-decode";
   switch (error?.code) {
+    case "steady/meal-photo-decode": return "photo-decode";
     case "storage/object-not-found": return "photo-not-found";
     case "storage/unauthenticated": return "photo-sign-in";
     case "storage/unauthorized": return "photo-access-denied";
