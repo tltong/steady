@@ -6,6 +6,7 @@ import {
   readReviews, readSummaries, saveDraft, readCoachComment, writeCoachComment,
 } from "./infrastructure/review_repository.js?v=coach-reviews-1";
 import { coachCommentLimit, normalizeCoachComment, reportWeek } from "./domain/coach_comments.js";
+export { readFullReportPhoto } from "./infrastructure/report_photo_gateway.js";
 export { submittedReviewHistory } from "./domain/coach_comments.js";
 export { coachCommentSection } from "./components/coach_comment.js?v=coach-reviews-1";
 
@@ -209,4 +210,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=meal-photo-progress-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=report-photo-route-1";
