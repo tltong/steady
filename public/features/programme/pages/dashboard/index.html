@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css?v=pane-loading-1">
+  <link rel="stylesheet" href="/utils/ui/programme_styles/styles.css?v=combined-calorie-reviews-1">
   <link rel="stylesheet" href="/utils/ui/coach_team_choices/coach_team_choices.css">
-  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=diet-review-history-1">
-  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=diet-review-history-1"></script>
+  <link rel="modulepreload" href="/features/programme/pages/dashboard/dashboard.js?v=combined-calorie-reviews-1">
+  <script type="module" src="/features/programme/pages/dashboard/boot.js?v=combined-calorie-reviews-1"></script>
 </head>
 <body data-coach-team="oppa">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -436,19 +436,19 @@
           </div>
         </div>
       </section>
-      <section class="diet-panel calorie-review-card" id="calorie-review-card" aria-labelledby="calorie-review-title" hidden>
-        <div>
-          <h2 id="calorie-review-title">Weekly calorie review</h2>
-          <p>Save meal and snack photos as you go, then estimate one day’s calories.</p>
+      <section class="diet-panel" id="diet-calorie-reviews" aria-labelledby="calorie-review-title" hidden>
+        <h2 id="calorie-review-title">Weekly calorie review</h2>
+        <div class="calorie-review-card" id="calorie-review-card" hidden>
+          <div><p>Save meal and snack photos as you go, then estimate one day’s calories.</p></div>
+          <button class="account-button" type="button" aria-haspopup="dialog">Open calorie review</button>
+          <div class="calorie-estimate-progress" tabindex="-1" hidden>
+            <p id="calorie-estimate-status" role="status">Estimating calories from your photos…</p>
+            <progress aria-labelledby="calorie-estimate-status"></progress>
+          </div>
+          <p class="account-error calorie-estimate-error" role="alert" hidden></p>
         </div>
-        <button class="account-button" type="button" aria-haspopup="dialog">Open calorie review</button>
-        <div class="calorie-estimate-progress" tabindex="-1" hidden>
-          <p id="calorie-estimate-status" role="status">Estimating calories from your photos…</p>
-          <progress aria-labelledby="calorie-estimate-status"></progress>
-        </div>
-        <p class="account-error calorie-estimate-error" role="alert" hidden></p>
+        <div id="diet-review-history" hidden></div>
       </section>
-      <div id="diet-review-history" hidden></div>
       <p id="diet-loading" role="status">
         <span id="diet-loading-label">Loading your plan…</span>
         <progress class="dashboard-load-bar" aria-labelledby="diet-loading-label"></progress>

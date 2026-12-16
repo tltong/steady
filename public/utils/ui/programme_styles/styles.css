@@ -1484,6 +1484,12 @@ main { flex: 1; }
   margin-block: 18px;
 }
 .calorie-review-card > div:first-child p { color: var(--muted); }
+#calorie-review-card:not([hidden]) + #diet-review-history {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+#diet-review-history h3 { margin: 0 0 6px; }
 .calorie-estimate-progress, .calorie-estimate-error { flex-basis: 100%; }
 .calorie-estimate-progress progress, .calorie-dialog-progress { display: block; width: 100%; accent-color: #465338; }
 .calorie-dialog-progress { margin-bottom: 10px; }
