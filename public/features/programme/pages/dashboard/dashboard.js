@@ -2,7 +2,7 @@ import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { readCoachLink } from "/features/coach_links/coach_links_module.js";
 import { requestSteady } from "/utils/steady_request.js?v=monday-start-1";
 import { studentPane } from "../../components/member_tools.js?v=coach-reviews-1";
-import { calorieHistorySection, progressPane, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=diet-review-history-1";
+import { calorieHistorySection, progressPane, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=combined-calorie-reviews-1";
 import { dietReviewHistory } from "./diet_review_history.js";
 import { calorieReviewWizard, readCalorieReviews } from "/features/calorie_review/calorie_review_module.js?v=report-photo-route-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
@@ -31,11 +31,12 @@ const { show: showCalorieReview, openReport, hasPendingSaves, setCoachLinked } =
   onReviewChange: () => progressView.invalidate(),
   onSavingChange: updateControls,
 });
+const dietCalorieReviews = document.querySelector("#diet-calorie-reviews");
 const pastDietReviews = dietReviewHistory(document.querySelector("#diet-review-history"), {
   currentWeek: () => planCalendar(new Date()).monday,
   listReviews: () => readCalorieReviews(memberId),
   renderReviews: reviews => calorieHistorySection(reviews, openReport, undefined, {
-    title: "Past weekly calorie reviews", byWeek: true,
+    title: "Past reviews", byWeek: true, embedded: true,
   }),
 });
 const progressView = progressPane(otherPanes.progress, openReport, { reuseMs: dashboardReuseMs, canReuse: () => coachLinked === false });
@@ -258,6 +259,11 @@ function openProgramme(signedInAccount) {
   return refreshPlan(true, signedInAccount);
 }
 
+function showDietReviews(visible) {
+  dietCalorieReviews.hidden = !visible;
+  pastDietReviews.show(visible);
+}
+
 function openDashboard(url, focus = false, signedInAccount) {
   const previousPane = currentPane;
   let requested = url.searchParams.get("plan");
@@ -278,13 +284,13 @@ function openDashboard(url, focus = false, signedInAccount) {
   for (const [name, pane] of Object.entries(otherPanes)) pane.hidden = name !== currentPane;
   programme.hidden = true;
   showCalorieReview(false);
-  pastDietReviews.show(false);
+  showDietReviews(false);
   paneLoading.hidden = true;
   clearTimeout(refreshTimer);
   let ready;
   if (isProgrammePane()) {
     ready = openProgramme(signedInAccount);
-    if (currentPane === "diet") pastDietReviews.show(true);
+    if (currentPane === "diet") showDietReviews(true);
   } else {
     programmeRequested = false;
     if (currentPane === "gourmet") {
@@ -749,7 +755,7 @@ function showLevelProgress(plan) {
 function displayPlan(plan, deadline = Date.now() + Math.max(1000, plan.refreshIn + 250)) {
   overlayCheckIns(exercise ? "exercise" : "diet", plan);
   state = plan;
-  pastDietReviews.show(currentPane === "diet");
+  showDietReviews(currentPane === "diet");
   showCalorieReview(currentPane === "diet" && !exercise && (isAdmin || plan.state === "active"));
   programmeStage.hidden = plan.state !== "active" || !plan.levelCount;
   if (!programmeStage.hidden) {

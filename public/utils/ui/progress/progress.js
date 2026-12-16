@@ -205,9 +205,10 @@ function weightProgress(weeks, startingGrams) {
 }
 
 export function calorieHistorySection(reviews, openCalorieReport, coachStudent, {
-  title = "Weekly calorie review", byWeek = false,
+  title = "Weekly calorie review", byWeek = false, embedded = false,
 } = {}) {
-  const card = section(title);
+  const card = embedded ? el("div") : section(title);
+  if (embedded) card.append(el("h3", title));
   const reports = submittedReviewHistory(reviews);
   if (!reports.length) {
     card.append(el("p", "No submitted calorie reviews yet."));
