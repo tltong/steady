@@ -8,6 +8,7 @@ const { runJob } = require("../../utils/firebase/job.js");
 const { estimateCalories, MealEstimateError, openAiKey } = require("../../utils/llm/llm_utils.js");
 const { calorieProfile, compareCalories, comparisonVersion } = require("./domain/calorie_profile.js");
 const { firstBytesMatch, meals, validDraft } = require("./domain/photos.js");
+const { memberEstimateAllowed } = require("./domain/estimate_eligibility.js");
 const { prepareMealPhotoPreviews } = require("./infrastructure/meal_photo_previews.js");
 const {
   estimateQueue, finishQueue, readDraft, readPhoto, readReportPhotos, readEstimate, allowEstimate, saveEstimate, finishReview, removeCalorieReviews, deletePhotos,
@@ -36,7 +37,7 @@ async function eligibleForEstimate(uid, job) {
     return user?.customClaims?.steadyAdmin === true && !user.disabled;
   }
   const diet = (await readProgramme(uid))?.diet;
-  return diet && diet.revision === job.planRevision && job.day >= diet.start;
+  return memberEstimateAllowed(diet, job);
 }
 
 async function loadGroups(uid, week, draft) {

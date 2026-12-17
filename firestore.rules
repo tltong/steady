@@ -337,7 +337,8 @@ service cloud.firestore {
       allow create, update: if member(uid) && canQueue() && baseJob(request.resource.data, uid) &&
         date(week) && request.resource.data.week == week && date(request.resource.data.day) &&
         tokenId(request.resource.data.revision) &&
-        (tokenId(request.resource.data.planRevision) || (admin() && request.resource.data.planRevision == null)) &&
+        (tokenId(request.resource.data.planRevision) || request.resource.data.planRevision == "before-plan" ||
+          (admin() && request.resource.data.planRevision == null)) &&
         request.resource.data.keys().hasOnly(['uid', 'week', 'day', 'revision', 'planRevision', 'requestId', 'state']) &&
         !exists(/databases/$(db)/documents/calorieReviews/$(uid)/weeks/$(week)) &&
         get(/databases/$(db)/documents/calorieReviews/$(uid)/drafts/$(week)).data.revision == request.resource.data.revision;
