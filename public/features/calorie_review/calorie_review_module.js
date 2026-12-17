@@ -13,6 +13,7 @@ export { coachCommentSection } from "./components/coach_comment.js?v=coach-revie
 const mealNames = ["breakfast", "lunch", "dinner", "snacks"];
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+export { beforePlanReview } from "./domain/review_access.js";
 export const readCalorieReviews = readSummaries;
 export const currentCalorieComparison = comparison => comparison?.version === 2 ? comparison : null;
 
@@ -162,7 +163,7 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     return { review: await readReview(uid, body.week) };
   }
   if (account.trainer) {
-    throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
+    throw Object.assign(new Error("Sign in to your member account to use calorie review."), { status: 403 });
   }
   const opening = !editingDraft && body?.action === "open-review";
   const skipping = !editingDraft && body?.action === "skip-meal";
@@ -171,7 +172,7 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
     opening ? Promise.all([readDraft(uid, week), readReview(uid, week), readReviewJob(uid, week)]) : null,
   ]);
   if (!account.admin && !diet) {
-    throw Object.assign(new Error("Weekly calorie review opens when your Diet plan starts."), { status: 403 });
+    throw Object.assign(new Error("Calorie review is not available for this diet plan right now."), { status: 403 });
   }
   const days = account.admin ? calendar.days.filter(day => day <= calendar.today)
     : diet.days;
@@ -210,4 +211,4 @@ export async function calorieReview(calendar, body, editingDraft, { loadDiet, lo
   };
 }
 
-export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=report-photo-route-1";
+export { calorieReviewComments, calorieReviewWizard, comparisonLabel, kcal } from "./components/calorie_review.js?v=pre-plan-review-1";

@@ -1,7 +1,7 @@
 import { coachCommentSection, currentCalorieComparison, draftPhoto, loadReportCoachComment, mealReviewPhotos, observeCalorieReview, readFullReportPhoto } from "/features/calorie_review/calorie_review_module.js?v=report-photo-route-1";
 import { mealPhotoErrorCode, mealPhotoTimeout } from "../domain/meal_photo_error.js";
 import { planCalendar } from "/features/programme/programme_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=dashboard-reads-1";
+import { requestSteady } from "/utils/steady_request.js?v=pre-plan-review-1";
 
 const meals = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snacks", "Snacks"],

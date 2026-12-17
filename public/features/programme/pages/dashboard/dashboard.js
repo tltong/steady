@@ -1,10 +1,10 @@
 import { openCoachMedia } from "/features/coach_media/coach_media_module.js";
 import { readCoachLink } from "/features/coach_links/coach_links_module.js";
-import { requestSteady } from "/utils/steady_request.js?v=monday-start-1";
+import { requestSteady } from "/utils/steady_request.js?v=pre-plan-review-1";
 import { studentPane } from "../../components/member_tools.js?v=coach-reviews-1";
 import { calorieHistorySection, progressPane, workoutCategories, workoutDetails } from "/utils/ui/progress/progress.js?v=combined-calorie-reviews-1";
 import { dietReviewHistory } from "./diet_review_history.js";
-import { calorieReviewWizard, readCalorieReviews } from "/features/calorie_review/calorie_review_module.js?v=report-photo-route-1";
+import { calorieReviewWizard, readCalorieReviews } from "/features/calorie_review/calorie_review_module.js?v=pre-plan-review-1";
 import { adjacentMonth, renderMondayCalendar } from "/utils/ui/monday_calendar/monday_calendar.js";
 import { loadMemberPlanSnapshot, noonaCoaches, planCalendar } from "/features/programme/programme_module.js?v=monday-start-1";
 import { renderCoachPhoto } from "/utils/ui/coach_photo/coach_photo.js";
@@ -756,7 +756,8 @@ function displayPlan(plan, deadline = Date.now() + Math.max(1000, plan.refreshIn
   overlayCheckIns(exercise ? "exercise" : "diet", plan);
   state = plan;
   showDietReviews(currentPane === "diet");
-  showCalorieReview(currentPane === "diet" && !exercise && (isAdmin || plan.state === "active"));
+  const reviewAvailable = ["active", "choose", "scheduled", "waiting", "coach-scheduled"].includes(plan.state);
+  showCalorieReview(currentPane === "diet" && !exercise && (isAdmin || reviewAvailable));
   programmeStage.hidden = plan.state !== "active" || !plan.levelCount;
   if (!programmeStage.hidden) {
     const track = exercise ? "Exercise" : "Diet";

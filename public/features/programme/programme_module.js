@@ -1,7 +1,7 @@
 import { requireAccount, setOnboarding } from "../account/account_module.js";
 import { currentUser } from "../../utils/firebase/auth.js";
 import { coachProfileFor, readCoachLink, readCoachLinkHistory } from "../coach_links/coach_links_module.js";
-import { readCalorieReviews } from "../calorie_review/calorie_review_module.js";
+import { beforePlanReview, readCalorieReviews } from "../calorie_review/calorie_review_module.js?v=pre-plan-review-1";
 import { programmeCommitments } from "./application/commitments.js";
 import { datesOfWeek, isPlanMonday, planCalendar } from "./domain/diet-calendar.js?v=monday-start-1";
 import { checkedDietRules } from "./domain/diet-progression.js";
@@ -71,14 +71,18 @@ async function getHistory(uid, { plan, calendar, settings, versions, overrides, 
 
 export async function calorieReviewDiet(uid, now, { draftOnly = false } = {}) {
   if (draftOnly) {
-    const { monday, today } = planCalendar(now);
+    const calendar = planCalendar(now);
+    const { monday, today } = calendar;
     const commitment = (await readPlan(uid))?.diet;
-    if (!commitment || commitment.start > today) return null;
+    const early = beforePlanReview(commitment, calendar, datesOfWeek);
+    if (early) return early;
     return { days: datesOfWeek(monday).filter(day => day >= commitment.start && day <= today) };
   }
   const state = await context(uid, now);
   const commitment = state.plan.diet;
-  if (state.gates.diet || !commitment || commitment.start > state.calendar.today) return null;
+  const early = beforePlanReview(commitment, state.calendar, datesOfWeek);
+  if (early) return early;
+  if (state.gates.diet) return null;
   const frame = (await getHistory(uid, state, "diet")).at(-1);
   if (!frame?.rules.length) return null;
   return {
